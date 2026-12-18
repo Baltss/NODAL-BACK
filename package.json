@@ -9,7 +9,8 @@
     "migrate": "tsx --env-file=.env scripts/migrate.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "importar": "tsx --env-file=.env scripts/importar.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",

@@ -1,3 +1,4 @@
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({ test: { env: { NODE_ENV: 'test' } } });
+// Los tests de base comparten una base de prueba: van de a uno.
+export default defineConfig({ test: { env: { NODE_ENV: 'test' }, fileParallelism: false } });
