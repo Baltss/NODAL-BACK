@@ -1,5 +1,6 @@
 // Uso: npm run replay -- --email a@x.com --desde 2026-12-01 [--hasta 2026-12-02] [--resumen]
 // Imprime los trades que el motor arma con los datos crudos de la base.
+import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { db } from '../DataBase/db';
 import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
@@ -18,7 +19,9 @@ try {
   const eventos = await eventosDeUsuario(db(), rows[0].id, values.desde);
   const trades = armarTrades(eventos).filter((t) => (!values.hasta || t.openedAt < values.hasta) && (!values.cuenta || t.accountName === values.cuenta));
 
-  console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades`);
+  // Huella de todos los trades: si un cambio de código no debe alterar resultados, la huella no cambia.
+  const huella = createHash('sha256').update(JSON.stringify(trades)).digest('hex').slice(0, 16);
+  console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
   if (values.resumen) {
     const porCuenta = new Map<string, Record<string, number>>();
     for (const t of trades) {
