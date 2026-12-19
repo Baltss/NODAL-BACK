@@ -146,15 +146,14 @@ function trailingFlatBalance(operation: WorkingOperation): { since: string; cash
   return readings ? { since: readings[0].occurred_at, cash: numeric(readings.at(-1)!.payload.cashValue)! } : null;
 }
 
-/** Lecturas de saldo posteriores a la última ejecución o posición, si todas son planas. */
+/** Las últimas lecturas de saldo seguidas, sin ejecuciones ni posiciones en medio, en las que el broker está plano. */
 function trailingFlatReadings(operation: WorkingOperation): NinjaTelemetryRow[] | null {
   if (!operation.sawOpenPosition) return null;
-  const lastTrading = operation.rows.findLastIndex((row) => row.event_type !== "balance");
-  const readings = operation.rows.slice(lastTrading + 1);
-  if (readings.length === 0) return null;
-  const flat = readings.every((row) => numeric(row.payload.unrealizedProfitLoss) === 0
-    && numeric(row.payload.cashValue) !== null && numeric(row.payload.cashValue) === numeric(row.payload.netLiquidation));
-  return flat ? readings : null;
+  const isFlat = (row: NinjaTelemetryRow) => row.event_type === "balance" && numeric(row.payload.unrealizedProfitLoss) === 0
+    && numeric(row.payload.cashValue) !== null && numeric(row.payload.cashValue) === numeric(row.payload.netLiquidation);
+  let first = operation.rows.length;
+  while (first > 0 && isFlat(operation.rows[first - 1])) first -= 1;
+  return first < operation.rows.length ? operation.rows.slice(first) : null;
 }
 
 /**

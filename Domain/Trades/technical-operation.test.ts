@@ -245,6 +245,7 @@ describe("casos reales de diciembre", () => {
       row(4, "position", "2026-12-09T15:20:15.000Z", { marketPosition: "Flat", quantity: 0 }, "NQ 03-27"),
       // el copiador abre 1 contrato y su cierre nunca llega
       row(5, "position", "2026-12-09T15:20:33.000Z", { marketPosition: "Long", quantity: 1 }, "NQ 03-27"),
+      row(51, "balance", "2026-12-09T15:21:00.000Z", { cashValue: 5_092.39, netLiquidation: 5_102.39, unrealizedProfitLoss: 10 }),
       row(6, "balance", "2026-12-09T16:34:19.000Z", { cashValue: 5_086.56, netLiquidation: 0, unrealizedProfitLoss: 0 }),
       // depósito de 4.977 con el broker plano
       row(7, "balance", "2026-12-09T17:19:00.000Z", { cashValue: 10_063.56, netLiquidation: 0, unrealizedProfitLoss: 0 }),
