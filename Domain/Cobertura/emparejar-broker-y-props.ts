@@ -4,13 +4,14 @@ import type { Trade } from "../Trades/armar-trades";
 export type TradeClasificado = Trade & Readonly<{
   cuentaId: string | null;
   rol: "broker" | "prop";
-  conectorOrigenId?: string;
-  /** La PC (instalación del conector) que mandó el evento, nunca el destino contable. */
-  pcId?: string | null;
+  /** Las PCs del titular que vieron esta cuenta. Solo sirven para desempatar. */
+  pcs?: readonly string[];
 }>;
 
 export type Cobertura = Readonly<{
   broker: TradeClasificado;
+  /** Órdenes del copiador que abrieron segundos después del cierre: su resultado es parte del trade. */
+  copiador: readonly TradeClasificado[];
   resultadoBrokerEnCentavos: number;
   repartidoEnCentavos: number;
   props: ReadonlyArray<TradeClasificado & Readonly<{ resultadoBrokerRepartidoEnCentavos: number }>>;
@@ -22,9 +23,11 @@ export type Cobertura = Readonly<{
 // cobertura aun cuando pertenecen al mismo disparo operativo.
 const toleranciaAperturaPorDefectoMs = 20_000;
 const toleranciaCierrePorDefectoMs = 2_000;
+/** Un trade del broker que abre hasta 5 s después de que la misma cuenta cerró otro es del copiador. */
+export const ventanaCopiadorMs = 5_000;
 
-function mismaPC(left: TradeClasificado, right: TradeClasificado) {
-  return Boolean(left.pcId && left.pcId === right.pcId);
+function compartenPC(left: TradeClasificado, right: TradeClasificado) {
+  return Boolean(left.pcs?.some((pc) => right.pcs?.includes(pc)));
 }
 
 function alineadosEnElTiempo(
@@ -61,8 +64,34 @@ function instrumentoCompatible(left: Trade, right: Trade) {
       instrumentoParaCobertura(right.instrumentos[0]);
 }
 
-function claveLogicaProp(trade: TradeClasificado, index: number) {
-  return trade.cuentaId === null ? `technical:${index}` : `cuenta:${trade.cuentaId}`;
+function encajan(prop: TradeClasificado, broker: TradeClasificado, toleranciaAperturaMs: number) {
+  return prop.rol === "prop" && alineadosEnElTiempo(prop, broker, toleranciaAperturaMs) &&
+    opuestas(prop.direccion, broker.direccion) && instrumentoCompatible(prop, broker);
+}
+
+/**
+ * El broker al que pertenece una prop: el único con el que encaja, o si encaja con
+ * varios, el único que comparte PC con ella. Si no se puede decidir, es ambigua.
+ */
+function brokerDeLaProp(prop: TradeClasificado, brokers: readonly TradeClasificado[], toleranciaAperturaMs: number) {
+  const candidatos = brokers.filter((broker) => encajan(prop, broker, toleranciaAperturaMs));
+  if (candidatos.length <= 1) return { broker: candidatos[0] ?? null, ambigua: false };
+  const enSuPC = candidatos.filter((broker) => compartenPC(prop, broker));
+  return enSuPC.length === 1 ? { broker: enSuPC[0], ambigua: false } : { broker: null, ambigua: true, candidatos };
+}
+
+/** Separa las órdenes del copiador y las asigna al trade del broker que acababa de cerrar. */
+function separarCopiador(brokers: readonly TradeClasificado[], conProps: ReadonlySet<TradeClasificado>) {
+  const ordenados = [...brokers].sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
+  const padre = new Map<TradeClasificado, TradeClasificado>();
+  for (const [i, trade] of ordenados.entries()) {
+    if (conProps.has(trade)) continue;
+    const anterior = ordenados.slice(0, i).reverse().find((otro) => otro.accountName === trade.accountName);
+    if (!anterior?.planoAt) continue;
+    const espera = Date.parse(trade.abiertoAt) - Date.parse(anterior.planoAt);
+    if (espera >= 0 && espera <= ventanaCopiadorMs) padre.set(trade, padre.get(anterior) ?? anterior);
+  }
+  return padre;
 }
 
 export function contarPropsDelBroker(
@@ -70,61 +99,44 @@ export function contarPropsDelBroker(
   broker: TradeClasificado,
   toleranciaAperturaMs = toleranciaAperturaPorDefectoMs,
 ): number {
-  return new Set(trades.flatMap((trade, index) =>
-    trade.rol === "prop" &&
-      mismaPC(trade, broker) &&
-      alineadosEnElTiempo(trade, broker, toleranciaAperturaMs) &&
-      opuestas(trade.direccion, broker.direccion) &&
-      instrumentoCompatible(trade, broker)
-      ? [claveLogicaProp(trade, index)]
-      : [],
-  )).size;
+  const brokers = trades.filter((trade) => trade.rol === "broker");
+  return new Set(trades.filter((trade) => trade.rol === "prop"
+    && brokerDeLaProp(trade, brokers, toleranciaAperturaMs).broker === broker).map((trade) => trade.accountName)).size;
 }
 
+/**
+ * Arma la cobertura de cada trade cerrado del broker con las props del mismo titular,
+ * de cualquiera de sus PCs: dirección contraria, mismo instrumento (NQ = MNQ) y
+ * posiciones que se solapan en el tiempo.
+ */
 export function emparejarBrokerYProps(
   trades: readonly TradeClasificado[],
   toleranciaAperturaMs = toleranciaAperturaPorDefectoMs,
 ): Cobertura[] {
   const closed = trades.filter((trade) => trade.estado === "closed");
   const brokers = closed.filter((trade) => trade.rol === "broker");
-  const compatible = (prop: TradeClasificado, broker: TradeClasificado) =>
-    prop.rol === "prop" && mismaPC(prop, broker) && alineadosEnElTiempo(prop, broker, toleranciaAperturaMs) &&
-    opuestas(prop.direccion, broker.direccion) && instrumentoCompatible(prop, broker);
-  const sameBrokerObservation = (a: TradeClasificado, b: TradeClasificado) =>
-    a.accountName === b.accountName && a.direccion === b.direccion && a.quantity === b.quantity &&
-    a.resultado === b.resultado && a.instrumentos.join() === b.instrumentos.join() &&
-    Math.abs(Date.parse(a.abiertoAt) - Date.parse(b.abiertoAt)) <= 5_000;
+  const propsDe = new Map<TradeClasificado, TradeClasificado[]>();
+  const ambiguos = new Set<TradeClasificado>();
+  for (const prop of closed.filter((trade) => trade.rol === "prop")) {
+    const decision = brokerDeLaProp(prop, brokers, toleranciaAperturaMs);
+    if (decision.broker) propsDe.set(decision.broker, [...(propsDe.get(decision.broker) ?? []), prop]);
+    if (decision.ambigua) decision.candidatos?.forEach((broker) => ambiguos.add(broker));
+  }
+  const padreCopiador = separarCopiador(brokers, new Set(propsDe.keys()));
 
-  return brokers.map((broker) => {
-    const technicalCandidates = closed
-      .map((trade, index) => ({ index, trade }))
-      .filter(({ trade }) =>
-        trade.rol === "prop" &&
-        mismaPC(trade, broker) &&
-        alineadosEnElTiempo(trade, broker, toleranciaAperturaMs) &&
-        opuestas(trade.direccion, broker.direccion) &&
-        instrumentoCompatible(trade, broker),
-      );
-    const logicalAccounts = new Set<string>();
-    const candidates = technicalCandidates.filter(({ index, trade }) => {
-      const key = claveLogicaProp(trade, index);
-      if (logicalAccounts.has(key)) return false;
-      logicalAccounts.add(key);
-      return true;
-    });
-    const resultado = broker.resultado === null ? null : redondearComoPlanilla(broker.resultado * 100);
-    const ambiguous = technicalCandidates.some(({ trade }) => brokers.some((other) =>
-      other !== broker && !sameBrokerObservation(other, broker) && compatible(trade, other)));
-    // No saber de qué PC vino un trade no prueba que el broker operó sin cobertura,
-    // ni permite asentar solo las props cuyo origen sí se conoce.
-    const missingOrigin = !broker.pcId || closed.some((trade) =>
-      trade.rol === "prop" && !trade.pcId &&
-      alineadosEnElTiempo(trade, broker, toleranciaAperturaMs) &&
-      opuestas(trade.direccion, broker.direccion) && instrumentoCompatible(trade, broker));
-    const conflict = missingOrigin || ambiguous || broker.instrumentos.length !== 1 || broker.direccion === null || broker.quantity <= 0;
+  return brokers.filter((broker) => !padreCopiador.has(broker)).map((broker) => {
+    const copiador = brokers.filter((trade) => padreCopiador.get(trade) === broker);
+    // Una cuenta prop vista desde dos PCs participa una sola vez.
+    const vistas = new Set<string>();
+    const candidates = (propsDe.get(broker) ?? []).filter((prop) => !vistas.has(prop.accountName) && vistas.add(prop.accountName));
+    const sinResultado = [broker, ...copiador].some((trade) => trade.resultado === null);
+    const resultado = sinResultado ? null
+      : redondearComoPlanilla([broker, ...copiador].reduce((total, trade) => total + trade.resultado! * 100, 0));
+    const conflict = ambiguos.has(broker) || broker.instrumentos.length !== 1 || broker.direccion === null || broker.quantity <= 0;
     if (candidates.length === 0 || resultado === null || conflict) {
       return {
         broker,
+        copiador,
         resultadoBrokerEnCentavos: resultado ?? 0,
         repartidoEnCentavos: 0,
         props: [],
@@ -133,16 +145,12 @@ export function emparejarBrokerYProps(
       };
     }
 
-    // Dos conectores pueden observar la misma cuenta prop. Conservamos todas las
-    // sesiones técnicas, pero la cuenta económica participa una sola vez.
     const perProp = redondearComoPlanilla(resultado / candidates.length);
-    const props = candidates.map(({ trade }) => ({
-      ...trade,
-      resultadoBrokerRepartidoEnCentavos: perProp,
-    }));
+    const props = candidates.map((trade) => ({ ...trade, resultadoBrokerRepartidoEnCentavos: perProp }));
     const repartidoEnCentavos = perProp * props.length;
     return {
       broker,
+      copiador,
       resultadoBrokerEnCentavos: resultado,
       repartidoEnCentavos,
       props,
@@ -160,7 +168,7 @@ export function conflictosDeCuentaBroker(
   );
   const grouped = new Map<string, TradeClasificado[]>();
   for (const trade of active) {
-    const key = `${trade.connectionName}\u0000${trade.accountName}`;
+    const key = trade.accountName;
     grouped.set(key, [...(grouped.get(key) ?? []), trade]);
   }
   return [...grouped.entries()]
@@ -170,9 +178,8 @@ export function conflictosDeCuentaBroker(
 
 /**
  * Trades prop cerrados sin un trade del broker que abra junto a ellos en ninguna PC
- * (un día operado sin cobertura), agrupados por PC y hora de apertura. Una persona
- * opera una computadora a la vez: alcanzan los eventos del propio trade para decidir
- * una vez asentado.
+ * (un día operado sin cobertura), agrupados por dirección y hora de apertura. Alcanzan
+ * los eventos del propio trade para decidir una vez asentado.
  */
 export function buscarPropsSinBroker(
   trades: readonly TradeClasificado[],
@@ -184,7 +191,7 @@ export function buscarPropsSinBroker(
     .filter((candidate) => candidate.rol === "prop" && candidate.cuentaId && candidate.estado === "closed"
       && !brokers.some((broker) => Math.abs(Date.parse(broker.abiertoAt) - Date.parse(candidate.abiertoAt)) <= toleranciaAperturaMs))
     .sort((left, right) => left.abiertoAt.localeCompare(right.abiertoAt))) {
-    const group = groups.find((candidate) => candidate[0].pcId === trade.pcId
+    const group = groups.find((candidate) => candidate[0].direccion === trade.direccion
       && Math.abs(Date.parse(candidate[0].abiertoAt) - Date.parse(trade.abiertoAt)) <= toleranciaAperturaMs);
     if (group) group.push(trade); else groups.push([trade]);
   }

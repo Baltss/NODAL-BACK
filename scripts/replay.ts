@@ -5,9 +5,10 @@ import { parseArgs } from 'node:util';
 import { db } from '../DataBase/db';
 import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Services/Trades/SV_Trades';
+import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
 
 const { values } = parseArgs({
-  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' } }
+  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' } }
 });
 if (!values.email || !values.desde) throw new Error('Uso: --email a@x.com --desde AAAA-MM-DD [--hasta AAAA-MM-DD] [--resumen]');
 
@@ -22,7 +23,17 @@ try {
   // Huella de los valores de todos los trades (no de los nombres de campo): un refactor no debe cambiarla.
   const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
-  if (values.resumen) {
+  if (values.coberturas) {
+    const { coberturas, propsSinBroker, abiertos } = armarCoberturas(eventos);
+    const cortas = (cuentas: readonly { accountName: string }[]) => cuentas.map((c) => c.accountName.slice(-3)).join(',');
+    for (const c of coberturas.filter((c) => !values.hasta || c.broker.abiertoAt < values.hasta))
+      console.log(['COB', hora(c.broker.abiertoAt), c.broker.accountName, c.estado, (c.resultadoBrokerEnCentavos / 100).toFixed(2),
+        c.copiador.length ? `copiador ${c.copiador.length}` : '-', `${c.props.length} props`, cortas(c.props)].join(' | '));
+    for (const g of propsSinBroker) console.log(['SIN_BROKER', hora(g[0].abiertoAt), g[0].direccion, `${g.length} props`, cortas(g)].join(' | '));
+    for (const t of abiertos) console.log(['ABIERTO', hora(t.abiertoAt), t.accountName, t.estado].join(' | '));
+    const cuenta = (e: string) => coberturas.filter((c) => c.estado === e).length;
+    console.log(`coberturas: ${cuenta('ready')} listas, ${cuenta('unmatched')} sin cobertura, ${cuenta('conflict')} en conflicto; ${propsSinBroker.length} grupos de props sin broker; ${abiertos.length} abiertos`);
+  } else if (values.resumen) {
     const porCuenta = new Map<string, Record<string, number>>();
     for (const t of trades) {
       const c = porCuenta.get(t.accountName) ?? {};

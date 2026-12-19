@@ -10,7 +10,7 @@ import {
 function trade(input: Partial<TradeClasificado> & Pick<TradeClasificado, "accountName" | "direccion" | "quantity" | "rol">): TradeClasificado {
   return {
     cuentaId: input.rol === "prop" ? `cuenta-${input.accountName}` : null,
-    pcId: "ninja-installation",
+    pcs: ["pc-titular"],
     saldoFinal: 50_100,
     connectionName: "Ninja Mauri",
     cantidadEjecuciones: 2,
@@ -30,43 +30,30 @@ function trade(input: Partial<TradeClasificado> & Pick<TradeClasificado, "accoun
 }
 
 describe("automatic operation batches", () => {
-  it("keeps broker and props together across accounting destinations of one identity installation", () => {
-    const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker", conectorOrigenId: "titular" });
-    const prop = trade({ accountName: "prop", direccion: "Long", quantity: 1, rol: "prop", conectorOrigenId: "identity" });
-    expect(emparejarBrokerYProps([broker, prop])[0].props.map((p) => p.accountName)).toEqual(["prop"]);
-  });
-
-  it("does not attach another installation's props while its broker data is missing", () => {
+  it("empareja props de cualquier PC del titular (la identidad no ve el broker)", () => {
     const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker" });
     const own = trade({ accountName: "own", direccion: "Long", quantity: 1, rol: "prop" });
-    const other = trade({ accountName: "other", direccion: "Long", quantity: 1, rol: "prop", pcId: "other-pc" });
-    const batch = emparejarBrokerYProps([broker, own, other])[0];
+    const identidad = trade({ accountName: "identidad", direccion: "Long", quantity: 1, rol: "prop", pcs: ["pc-identidad"] });
+    const batch = emparejarBrokerYProps([broker, own, identidad])[0];
     expect(batch.estado).toBe("ready");
-    expect(batch.props.map((p) => p.accountName)).toEqual(["own"]);
-    expect(contarPropsDelBroker([broker, own, other], broker)).toBe(1);
+    expect(batch.props.map((p) => p.accountName)).toEqual(["own", "identidad"]);
+    expect(contarPropsDelBroker([broker, own, identidad], broker)).toBe(2);
   });
 
-  it("separates two complete physical blocks with overlapping times and different broker subaccounts", () => {
+  it("si dos brokers operan a la vez, la PC desempata a qué broker va cada prop", () => {
     const first = trade({ accountName: "broker-a", direccion: "Short", quantity: 1, rol: "broker" });
-    const second = trade({ ...first, accountName: "broker-b", pcId: "other-pc" });
+    const second = trade({ ...first, accountName: "broker-b", pcs: ["other-pc"] });
     const propA = trade({ accountName: "prop-a", direccion: "Long", quantity: 1, rol: "prop" });
-    const propB = trade({ ...propA, accountName: "prop-b", cuentaId: "prop-b", pcId: "other-pc" });
+    const propB = trade({ ...propA, accountName: "prop-b", cuentaId: "prop-b", pcs: ["other-pc"] });
     expect(emparejarBrokerYProps([first, second, propA, propB]).map((batch) => ({
       estado: batch.estado, props: batch.props.map((p) => p.accountName),
     }))).toEqual([{ estado: "ready", props: ["prop-a"] }, { estado: "ready", props: ["prop-b"] }]);
   });
 
-  it("does not infer physical origin from the accounting destination or from two missing origins", () => {
-    const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker", pcId: null });
-    const prop = trade({ accountName: "prop", direccion: "Long", quantity: 1, rol: "prop", pcId: null });
-    expect(emparejarBrokerYProps([broker, prop])[0].estado).toBe("conflict");
-  });
-
-  it("does not commit a partial group when a compatible prop has unresolved origin", () => {
-    const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker" });
-    const own = trade({ accountName: "own", direccion: "Long", quantity: 1, rol: "prop" });
-    const unresolved = trade({ ...own, accountName: "unresolved", cuentaId: "unresolved", pcId: null });
-    expect(emparejarBrokerYProps([broker, own, unresolved])[0].estado).toBe("conflict");
+  it("no saber de qué PC vino un trade no impide emparejarlo", () => {
+    const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker", pcs: [] });
+    const prop = trade({ accountName: "prop", direccion: "Long", quantity: 1, rol: "prop", pcs: [] });
+    expect(emparejarBrokerYProps([broker, prop])[0].estado).toBe("ready");
   });
 
   it("keeps a broker-only trade unmatched for explicit uncovered or artificial coverage confirmation", () => {
@@ -172,7 +159,7 @@ describe("automatic operation batches", () => {
   it("detects when the same broker account is assigned to simultaneous cycles", () => {
     const first = trade({ accountName: "Broker principal", direccion: "Short", quantity: 2, rol: "broker", estado: "open" });
     const second = trade({ accountName: "Broker principal", direccion: "Short", quantity: 3, rol: "broker", estado: "settling", eventoAperturaId: 99 });
-    expect(conflictosDeCuentaBroker([first, second])).toEqual(["Ninja Mauri\u0000Broker principal"]);
+    expect(conflictosDeCuentaBroker([first, second])).toEqual(["Broker principal"]);
   });
 
   it("does not require broker and replicated prop quantities to be equal", () => {
@@ -430,6 +417,30 @@ describe("automatic operation batches", () => {
     expect(emparejarBrokerYProps([prop, broker])[0]).toMatchObject({
       props: [],
       estado: "unmatched",
+    });
+  });
+
+  describe("órdenes del copiador", () => {
+    const principal = () => trade({ accountName: "2234971", direccion: "Long", quantity: 1, rol: "broker", resultado: 689.26,
+      abiertoAt: "2026-12-11T20:34:35.000Z", planoAt: "2026-12-11T20:39:24.000Z", ultimoEventoAt: "2026-12-11T20:39:24.000Z", asentadoAt: "2026-12-11T20:39:34.000Z" });
+    const props = () => [1, 2].map((n) => trade({ accountName: `LFE0${n}`, direccion: "Short", quantity: 1, rol: "prop",
+      abiertoAt: "2026-12-11T20:34:40.000Z", planoAt: "2026-12-11T20:39:20.000Z", ultimoEventoAt: "2026-12-11T20:39:20.000Z", asentadoAt: "2026-12-11T20:39:30.000Z" }));
+    const orden = (abiertoAt: string, resultado: number, direccion: "Long" | "Short") => trade({ accountName: "2234971", direccion, quantity: 1,
+      rol: "broker", resultado, abiertoAt, planoAt: abiertoAt, ultimoEventoAt: abiertoAt, asentadoAt: abiertoAt });
+
+    it("se suman al trade que acaba de cerrar y no quedan como trades sin cobertura (11/12)", () => {
+      const coberturas = emparejarBrokerYProps([principal(), ...props(),
+        orden("2026-12-11T20:39:25.000Z", -35.74, "Short"), orden("2026-12-11T20:39:26.000Z", -90.74, "Long")]);
+      expect(coberturas).toHaveLength(1);
+      expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 56_278, repartidoEnCentavos: 56_278 });
+      expect(coberturas[0].copiador.map((t) => t.resultado)).toEqual([-35.74, -90.74]);
+      expect(coberturas[0].props.map((p) => p.resultadoBrokerRepartidoEnCentavos)).toEqual([28_139, 28_139]);
+    });
+
+    it("un trade que abre más de 5 s después del cierre es un trade aparte", () => {
+      const coberturas = emparejarBrokerYProps([principal(), ...props(), orden("2026-12-11T20:39:40.000Z", -35.74, "Short")]);
+      expect(coberturas.map((c) => c.estado)).toEqual(["ready", "unmatched"]);
+      expect(coberturas[0].resultadoBrokerEnCentavos).toBe(68_926);
     });
   });
 });

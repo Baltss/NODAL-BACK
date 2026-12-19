@@ -40,6 +40,7 @@ export async function insertarEventos(cliente: pg.Pool | pg.PoolClient, eventos:
 
 export type NinjaEventoLeido = {
   id: number;
+  conector_id: string;
   account_name: string;
   connection_name: string;
   event_type: 'execution' | 'position' | 'balance';
@@ -51,7 +52,7 @@ export type NinjaEventoLeido = {
 /** Eventos de todas las PCs de un usuario desde una fecha, en orden de broker. */
 export async function eventosDeUsuario(cliente: pg.Pool | pg.PoolClient, usuarioId: string, desde: string): Promise<NinjaEventoLeido[]> {
   const { rows } = await cliente.query<NinjaEventoLeido>(
-    `select e.id, e.cuenta account_name, e.conexion connection_name, e.tipo event_type, e.instrumento instrument,
+    `select e.id, e.conector_id, e.cuenta account_name, e.conexion connection_name, e.tipo event_type, e.instrumento instrument,
             to_char(e.ocurrido_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') occurred_at, e.payload
        from ninja_eventos e join conectores c on c.id = e.conector_id
       where c.usuario_id = $1 and e.ocurrido_at >= $2
