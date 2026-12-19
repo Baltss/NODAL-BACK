@@ -28,7 +28,8 @@ try {
     const cortas = (cuentas: readonly { accountName: string }[]) => cuentas.map((c) => c.accountName.slice(-3)).join(',');
     for (const c of coberturas.filter((c) => !values.hasta || c.broker.abiertoAt < values.hasta))
       console.log(['COB', hora(c.broker.abiertoAt), c.broker.accountName, c.estado, (c.resultadoBrokerEnCentavos / 100).toFixed(2),
-        c.copiador.length ? `copiador ${c.copiador.length}` : '-', `${c.props.length} props`, cortas(c.props)].join(' | '));
+        c.copiador.length ? `copiador ${c.copiador.length}` : '-', `${c.props.length} props`, cortas(c.props),
+        c.estado === 'conflict' ? `${c.broker.direccion} ${c.broker.quantity} ${c.broker.instrumentos.join('+')} plano ${hora(c.broker.planoAt)}` : ''].join(' | '));
     for (const g of propsSinBroker) console.log(['SIN_BROKER', hora(g[0].abiertoAt), g[0].direccion, `${g.length} props`, cortas(g)].join(' | '));
     // Diagnóstico: props cerradas que no quedaron en ninguna cobertura ni en un grupo sin broker.
     const usadas = new Set([...coberturas.flatMap((c) => c.props), ...propsSinBroker.flat()].map((p) => `${p.accountName}@${p.abiertoAt}`));
