@@ -6,7 +6,7 @@ import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Services/Trades/SV_Trades';
 
 const { values } = parseArgs({
-  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, resumen: { type: 'boolean' } }
+  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' } }
 });
 if (!values.email || !values.desde) throw new Error('Uso: --email a@x.com --desde AAAA-MM-DD [--hasta AAAA-MM-DD] [--resumen]');
 
@@ -16,7 +16,7 @@ try {
   const { rows } = await db().query<{ id: string }>('select id from usuarios where lower(email) = lower($1)', [values.email]);
   if (!rows[0]) throw new Error(`No existe el usuario ${values.email}`);
   const eventos = await eventosDeUsuario(db(), rows[0].id, values.desde);
-  const trades = armarTrades(eventos).filter((t) => !values.hasta || t.openedAt < values.hasta);
+  const trades = armarTrades(eventos).filter((t) => (!values.hasta || t.openedAt < values.hasta) && (!values.cuenta || t.accountName === values.cuenta));
 
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades`);
   if (values.resumen) {
@@ -30,7 +30,7 @@ try {
   } else {
     for (const t of trades)
       console.log(
-        [hora(t.openedAt), t.accountName, t.direction ?? '-', t.quantity, t.status, t.result ?? '-', `${t.openingBalance ?? '-'} → ${t.closingBalance ?? '-'}`, `min ${t.minimumNetLiquidation ?? '-'}`].join(' | ')
+        [t.openedAt, hora(t.openedAt), t.accountName, t.direction ?? '-', t.quantity, t.status, t.result ?? '-', `${t.openingBalance ?? '-'} → ${t.closingBalance ?? '-'}`, `min ${t.minimumNetLiquidation ?? '-'}`].join(' | ')
       );
   }
 } finally {
