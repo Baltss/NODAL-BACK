@@ -142,13 +142,42 @@ function recoverMissingFlat(operation: WorkingOperation, balance: NinjaTelemetry
  * the trade is flat since the first of them, at the last cash value.
  */
 function trailingFlatBalance(operation: WorkingOperation): { since: string; cash: number } | null {
+  const readings = trailingFlatReadings(operation);
+  return readings ? { since: readings[0].occurred_at, cash: numeric(readings.at(-1)!.payload.cashValue)! } : null;
+}
+
+/** Lecturas de saldo posteriores a la última ejecución o posición, si todas son planas. */
+function trailingFlatReadings(operation: WorkingOperation): NinjaTelemetryRow[] | null {
   if (!operation.sawOpenPosition) return null;
   const lastTrading = operation.rows.findLastIndex((row) => row.event_type !== "balance");
   const readings = operation.rows.slice(lastTrading + 1);
   if (readings.length === 0) return null;
   const flat = readings.every((row) => numeric(row.payload.unrealizedProfitLoss) === 0
     && numeric(row.payload.cashValue) !== null && numeric(row.payload.cashValue) === numeric(row.payload.netLiquidation));
-  return flat ? { since: readings[0].occurred_at, cash: numeric(readings.at(-1)!.payload.cashValue)! } : null;
+  return flat ? readings : null;
+}
+
+/**
+ * Un trade al que le falta el aviso de cierre termina cuando el broker queda plano
+ * y quieto `quietCloseWindowMs`. Cierra con el saldo de esa ventana: lo que cambie
+ * después (un depósito, por ejemplo) ya no es parte del trade.
+ */
+function quietClose(operation: WorkingOperation, at: number): { flatAt: string; closingBalance: number; settledAt: string } | null {
+  const readings = trailingFlatReadings(operation);
+  if (!readings) return null;
+  const since = Date.parse(readings[0].occurred_at);
+  if (at - since < quietCloseWindowMs) return null;
+  const inWindow = readings.filter((row) => Date.parse(row.occurred_at) <= since + quietCloseWindowMs);
+  return {
+    flatAt: readings[0].occurred_at,
+    closingBalance: numeric(inWindow.at(-1)!.payload.cashValue)!,
+    settledAt: new Date(since + quietCloseWindowMs).toISOString(),
+  };
+}
+
+/** Al reconectar, Ninja informa la cuenta con saldo 0 por un instante: no es un saldo real. */
+function isReconnectZeroReading(row: NinjaTelemetryRow) {
+  return row.event_type === "balance" && numeric(row.payload.cashValue) === 0 && numeric(row.payload.netLiquidation) === 0;
 }
 
 function finish(operation: WorkingOperation, settledAt: string | null): NinjaTechnicalOperation {
@@ -346,7 +375,7 @@ export function buildNinjaTechnicalOperations(
   now = new Date(),
   fallbackOpeningBalance: number | null = null,
 ): NinjaTechnicalOperation[] {
-  const ordered = [...rows].sort((left, right) =>
+  const ordered = rows.filter((row) => !isReconnectZeroReading(row)).sort((left, right) =>
     left.occurred_at.localeCompare(right.occurred_at) || left.id - right.id,
   );
   const operations: NinjaTechnicalOperation[] = [];
@@ -361,6 +390,12 @@ export function buildNinjaTechnicalOperations(
       const settledAt = new Date(Date.parse(current.lastEventAt) + settlementWindowMs).toISOString();
       previousBalance = current.closingBalance;
       operations.push(...finishAndSplit(current, settledAt));
+      current = null;
+    }
+    const quiet = current && !current.flatAt ? quietClose(current, rowTime) : null;
+    if (current && quiet) {
+      previousBalance = trailingFlatBalance(current)!.cash;
+      operations.push(...finishAndSplit({ ...current, flatAt: quiet.flatAt, closingBalance: quiet.closingBalance }, quiet.settledAt));
       current = null;
     }
 
@@ -446,13 +481,12 @@ export function buildNinjaTechnicalOperations(
   }
 
   if (current) {
-    const quietFlat = current.flatAt ? null : trailingFlatBalance(current);
-    if (quietFlat && now.getTime() - Date.parse(quietFlat.since) >= quietCloseWindowMs) {
-      current.flatAt = quietFlat.since;
-      current.closingBalance = quietFlat.cash;
-      operations.push(...finishAndSplit(current, new Date(Date.parse(quietFlat.since) + quietCloseWindowMs).toISOString()));
+    const quiet = current.flatAt ? null : quietClose(current, now.getTime());
+    if (quiet) {
+      operations.push(...finishAndSplit({ ...current, flatAt: quiet.flatAt, closingBalance: quiet.closingBalance }, quiet.settledAt));
       return operations;
     }
+    const quietFlat = current.flatAt ? null : trailingFlatBalance(current);
     if (quietFlat) {
       operations.push(...finishAndSplit(current, null).map((operation) => ({ ...operation, quietFlatSince: quietFlat.since })));
       return operations;

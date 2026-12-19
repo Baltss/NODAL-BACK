@@ -220,3 +220,38 @@ describe("Ninja technical operations", () => {
     expect(operations.every((operation) => operation.result === 100 && operation.status === "closed")).toBe(true);
   });
 });
+
+describe("casos reales de diciembre", () => {
+  it("ignora la lectura en 0 que manda Ninja al reconectar (no es un mínimo de quema)", () => {
+    const operations = buildNinjaTechnicalOperations([
+      row(1, "balance", "2026-12-07T21:24:00.000Z", { cashValue: 17_547.74, netLiquidation: 17_547.74, unrealizedProfitLoss: 0 }),
+      row(2, "position", "2026-12-07T21:24:11.000Z", { marketPosition: "Short", quantity: 1 }, "NQ 03-27"),
+      row(3, "balance", "2026-12-07T21:25:00.000Z", { cashValue: 0, netLiquidation: 0, unrealizedProfitLoss: 0 }),
+      row(4, "balance", "2026-12-07T21:26:00.000Z", { cashValue: 17_547.74, netLiquidation: 17_600, unrealizedProfitLoss: 52.26 }),
+      row(5, "position", "2026-12-07T21:30:00.000Z", { marketPosition: "Flat", quantity: 0 }, "NQ 03-27"),
+      row(6, "balance", "2026-12-07T21:30:01.000Z", { cashValue: 17_717, netLiquidation: 17_717, unrealizedProfitLoss: 0 }),
+    ], new Date("2026-12-07T22:00:00.000Z"));
+
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ minimumNetLiquidation: 17_600, result: 169.26, status: "closed" });
+  });
+
+  it("un trade sin aviso de cierre no se traga el depósito ni el trade siguiente (Ale, 09/12)", () => {
+    const operations = buildNinjaTechnicalOperations([
+      row(1, "balance", "2026-12-09T15:18:00.000Z", { cashValue: 4_905.44, netLiquidation: 4_905.44, unrealizedProfitLoss: 0 }),
+      row(2, "position", "2026-12-09T15:18:15.000Z", { marketPosition: "Short", quantity: 1 }, "NQ 03-27"),
+      // se pierde el aviso Flat; el broker queda plano
+      row(3, "balance", "2026-12-09T15:30:00.000Z", { cashValue: 4_996, netLiquidation: 4_996, unrealizedProfitLoss: 0 }),
+      // depósito horas después, con el broker plano
+      row(4, "balance", "2026-12-09T20:19:00.000Z", { cashValue: 9_973, netLiquidation: 9_973, unrealizedProfitLoss: 0 }),
+      // trade del día siguiente
+      row(5, "position", "2026-12-10T17:48:15.000Z", { marketPosition: "Long", quantity: 1 }, "NQ 03-27"),
+      row(6, "position", "2026-12-10T17:50:00.000Z", { marketPosition: "Flat", quantity: 0 }, "NQ 03-27"),
+      row(7, "balance", "2026-12-10T17:50:01.000Z", { cashValue: 10_500, netLiquidation: 10_500, unrealizedProfitLoss: 0 }),
+    ], new Date("2026-12-10T18:00:00.000Z"));
+
+    expect(operations).toHaveLength(2);
+    expect(operations[0]).toMatchObject({ openingBalance: 4_905.44, closingBalance: 4_996, result: 90.56, status: "closed" });
+    expect(operations[1]).toMatchObject({ openingBalance: 9_973, closingBalance: 10_500, result: 527, status: "closed" });
+  });
+});
