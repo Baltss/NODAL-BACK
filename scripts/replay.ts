@@ -19,8 +19,8 @@ try {
   const eventos = await eventosDeUsuario(db(), rows[0].id, values.desde);
   const trades = armarTrades(eventos).filter((t) => (!values.hasta || t.openedAt < values.hasta) && (!values.cuenta || t.accountName === values.cuenta));
 
-  // Huella de todos los trades: si un cambio de código no debe alterar resultados, la huella no cambia.
-  const huella = createHash('sha256').update(JSON.stringify(trades)).digest('hex').slice(0, 16);
+  // Huella de los valores de todos los trades (no de los nombres de campo): un refactor no debe cambiarla.
+  const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
   if (values.resumen) {
     const porCuenta = new Map<string, Record<string, number>>();
