@@ -268,6 +268,8 @@ describe("casos reales de diciembre", () => {
     const operations = buildNinjaTechnicalOperations([
       b(1, "14:30:00.000", 12_199.06, 0, 0),
       x(2, "14:37:49.150", "Buy", 25_700),
+      // lectura intermedia incoherente justo después de la entrada (no es el saldo previo)
+      b(21, "14:37:50.000", 12_198.12, 12_203.62, 0),
       b(3, "14:41:20.000", 12_198.12, 12_390.12, 194.5),
       x(4, "14:41:25.000", "Sell", 25_770),
       row(5, "position", "2026-12-10T14:41:27.000Z", { marketPosition: "Flat", quantity: 0 }, "MNQ DEC26"),

@@ -79,6 +79,8 @@ function closingActionStartsPosition(
 
 type WorkingOperation = {
   accountName: string;
+  /** El saldo inicial salió de una lectura plana real (no de un valor de respaldo). */
+  openingObserved: boolean;
   closingBalance: number | null;
   connectionName: string;
   direction: "Long" | "Short" | null;
@@ -399,6 +401,7 @@ export function buildNinjaTechnicalOperations(
   );
   const operations: NinjaTechnicalOperation[] = [];
   let previousBalance: number | null = fallbackOpeningBalance;
+  let previousObserved = false;
   let current: WorkingOperation | null = null;
 
   for (let rowIndex = 0; rowIndex < ordered.length; rowIndex += 1) {
@@ -408,18 +411,22 @@ export function buildNinjaTechnicalOperations(
       && rowTime - Date.parse(current.lastEventAt) >= settlementWindowMs) {
       const settledAt = new Date(Date.parse(current.lastEventAt) + settlementWindowMs).toISOString();
       previousBalance = current.closingBalance;
+      previousObserved = true;
       operations.push(...finishAndSplit(current, settledAt));
       current = null;
     }
     const quiet = current && !current.flatAt ? quietClose(current, rowTime) : null;
     if (current && quiet) {
       previousBalance = trailingFlatBalance(current)!.cash;
+      previousObserved = true;
       operations.push(...finishAndSplit({ ...current, flatAt: quiet.flatAt, closingBalance: quiet.closingBalance }, quiet.settledAt));
       current = null;
     }
 
     if (!current && row.event_type === "balance") {
-      previousBalance = settledCashValue(row) ?? previousBalance ?? numeric(row.payload.cashValue);
+      const settled = settledCashValue(row);
+      if (settled !== null) previousObserved = true;
+      previousBalance = settled ?? previousBalance ?? numeric(row.payload.cashValue);
       continue;
     }
     if (!current && isExplicitClosingExecution(row)
@@ -444,6 +451,7 @@ export function buildNinjaTechnicalOperations(
         minimumNetLiquidationAt: null,
         openedAt: row.occurred_at,
         openingBalance: previousBalance,
+        openingObserved: previousObserved,
         openingEventId: row.id,
         quantity: 0,
         positions: new Map<string, boolean>(),
@@ -483,7 +491,7 @@ export function buildNinjaTechnicalOperations(
       const unrealizedProfitLoss = numeric(row.payload.unrealizedProfitLoss);
       const fillsOpen = [...current.fillNet.values()].some((quantity) => quantity !== 0)
         || (!current.fillsReadable && current.executionCount > 0);
-      if (current.positions.size === 0 && fillsOpen && netLiquidation !== null && unrealizedProfitLoss === 0) {
+      if (!current.openingObserved && current.positions.size === 0 && fillsOpen && netLiquidation !== null && unrealizedProfitLoss === 0) {
         // Algunos proveedores descuentan la comisión de entrada antes de emitir
         // la primera posición. En ese instante el Net Liquidation todavía conserva
         // el saldo anterior al trade y es una referencia más completa que CashValue.
