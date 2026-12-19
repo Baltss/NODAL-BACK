@@ -30,6 +30,10 @@ try {
       console.log(['COB', hora(c.broker.abiertoAt), c.broker.accountName, c.estado, (c.resultadoBrokerEnCentavos / 100).toFixed(2),
         c.copiador.length ? `copiador ${c.copiador.length}` : '-', `${c.props.length} props`, cortas(c.props)].join(' | '));
     for (const g of propsSinBroker) console.log(['SIN_BROKER', hora(g[0].abiertoAt), g[0].direccion, `${g.length} props`, cortas(g)].join(' | '));
+    // Diagnóstico: props cerradas que no quedaron en ninguna cobertura ni en un grupo sin broker.
+    const usadas = new Set([...coberturas.flatMap((c) => c.props), ...propsSinBroker.flat()].map((p) => `${p.accountName}@${p.abiertoAt}`));
+    for (const t of armarTrades(eventos).filter((t) => /^LF|^MFF|^TDFY|^FTMO/.test(t.accountName) && t.estado === 'closed' && !usadas.has(`${t.accountName}@${t.abiertoAt}`)))
+      console.log(['PROP_SUELTA', hora(t.abiertoAt), t.accountName, t.direccion, t.quantity, t.instrumentos.join('+'), `plano ${hora(t.planoAt)}`].join(' | '));
     for (const t of abiertos) console.log(['ABIERTO', hora(t.abiertoAt), t.accountName, t.estado].join(' | '));
     const cuenta = (e: string) => coberturas.filter((c) => c.estado === e).length;
     console.log(`coberturas: ${cuenta('ready')} listas, ${cuenta('unmatched')} sin cobertura, ${cuenta('conflict')} en conflicto; ${propsSinBroker.length} grupos de props sin broker; ${abiertos.length} abiertos`);
