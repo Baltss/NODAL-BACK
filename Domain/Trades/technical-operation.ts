@@ -175,9 +175,20 @@ function quietClose(operation: WorkingOperation, at: number): { flatAt: string; 
   };
 }
 
-/** Al reconectar, Ninja informa la cuenta con saldo 0 por un instante: no es un saldo real. */
-function isReconnectZeroReading(row: NinjaTelemetryRow) {
-  return row.event_type === "balance" && numeric(row.payload.cashValue) === 0 && numeric(row.payload.netLiquidation) === 0;
+/**
+ * Al reconectar, Ninja manda lecturas con Net Liquidation en 0 (a veces también el
+ * efectivo). Net Liquidation es siempre efectivo + no realizado: se recalcula, y si
+ * tampoco hay efectivo la lectura no dice nada y se descarta.
+ */
+function normalizeReading(row: NinjaTelemetryRow): NinjaTelemetryRow | null {
+  if (row.event_type !== "balance") return row;
+  const cashValue = numeric(row.payload.cashValue);
+  const netLiquidation = numeric(row.payload.netLiquidation);
+  const unrealizedProfitLoss = numeric(row.payload.unrealizedProfitLoss);
+  if (!cashValue && !netLiquidation) return null;
+  if (netLiquidation === 0 && cashValue !== null && unrealizedProfitLoss !== null)
+    return { ...row, payload: { ...row.payload, netLiquidation: Math.round((cashValue + unrealizedProfitLoss) * 100) / 100 } };
+  return row;
 }
 
 function finish(operation: WorkingOperation, settledAt: string | null): NinjaTechnicalOperation {
@@ -375,7 +386,7 @@ export function buildNinjaTechnicalOperations(
   now = new Date(),
   fallbackOpeningBalance: number | null = null,
 ): NinjaTechnicalOperation[] {
-  const ordered = rows.filter((row) => !isReconnectZeroReading(row)).sort((left, right) =>
+  const ordered = rows.map(normalizeReading).filter((row) => row !== null).sort((left, right) =>
     left.occurred_at.localeCompare(right.occurred_at) || left.id - right.id,
   );
   const operations: NinjaTechnicalOperation[] = [];
