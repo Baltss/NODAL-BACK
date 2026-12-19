@@ -80,16 +80,18 @@ function brokerDeLaProp(prop: TradeClasificado, brokers: readonly TradeClasifica
   return enSuPC.length === 1 ? { broker: enSuPC[0], ambigua: false } : { broker: null, ambigua: true, candidatos };
 }
 
-/** Separa las órdenes del copiador y las asigna al trade del broker que acababa de cerrar. */
-function separarCopiador(brokers: readonly TradeClasificado[], conProps: ReadonlySet<TradeClasificado>) {
+/**
+ * Trades del broker que abren mientras el trade anterior de la misma cuenta está
+ * cerrando, o hasta 5 s después de quedar plano: candidatos a órdenes del copiador.
+ * Devuelve para cada uno el trade principal del que dependen.
+ */
+function candidatosDeCopiador(brokers: readonly TradeClasificado[]) {
   const ordenados = [...brokers].sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
   const padre = new Map<TradeClasificado, TradeClasificado>();
   for (const [i, trade] of ordenados.entries()) {
-    if (conProps.has(trade)) continue;
     const anterior = ordenados.slice(0, i).reverse().find((otro) => otro.accountName === trade.accountName);
-    if (!anterior?.planoAt) continue;
-    const espera = Date.parse(trade.abiertoAt) - Date.parse(anterior.planoAt);
-    if (espera >= 0 && espera <= ventanaCopiadorMs) padre.set(trade, padre.get(anterior) ?? anterior);
+    if (!anterior?.planoAt || trade.abiertoAt <= anterior.abiertoAt) continue;
+    if (Date.parse(trade.abiertoAt) - Date.parse(anterior.planoAt) <= ventanaCopiadorMs) padre.set(trade, padre.get(anterior) ?? anterior);
   }
   return padre;
 }
@@ -115,14 +117,20 @@ export function emparejarBrokerYProps(
 ): Cobertura[] {
   const closed = trades.filter((trade) => trade.estado === "closed");
   const brokers = closed.filter((trade) => trade.rol === "broker");
+  const candidatos = candidatosDeCopiador(brokers);
+  const principales = brokers.filter((broker) => !candidatos.has(broker));
   const propsDe = new Map<TradeClasificado, TradeClasificado[]>();
   const ambiguos = new Set<TradeClasificado>();
-  for (const prop of closed.filter((trade) => trade.rol === "prop")) {
-    const decision = brokerDeLaProp(prop, brokers, toleranciaAperturaMs);
+  // Las props van primero a los trades principales; solo las que sobran pueden ir a
+  // un candidato del copiador (un giro real con cobertura propia).
+  const asignar = (props: readonly TradeClasificado[], destinos: readonly TradeClasificado[]) => props.filter((prop) => {
+    const decision = brokerDeLaProp(prop, destinos, toleranciaAperturaMs);
     if (decision.broker) propsDe.set(decision.broker, [...(propsDe.get(decision.broker) ?? []), prop]);
     if (decision.ambigua) decision.candidatos?.forEach((broker) => ambiguos.add(broker));
-  }
-  const padreCopiador = separarCopiador(brokers, new Set(propsDe.keys()));
+    return !decision.broker && !decision.ambigua;
+  });
+  asignar(asignar(closed.filter((trade) => trade.rol === "prop"), principales), [...candidatos.keys()]);
+  const padreCopiador = new Map([...candidatos].filter(([trade]) => !propsDe.has(trade)));
 
   return brokers.filter((broker) => !padreCopiador.has(broker)).map((broker) => {
     const copiador = brokers.filter((trade) => padreCopiador.get(trade) === broker);

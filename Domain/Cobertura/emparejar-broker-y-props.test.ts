@@ -442,5 +442,19 @@ describe("automatic operation batches", () => {
       expect(coberturas.map((c) => c.estado)).toEqual(["ready", "unmatched"]);
       expect(coberturas[0].resultadoBrokerEnCentavos).toBe(68_926);
     });
+
+    it("una orden del copiador que abre mientras el trade principal cierra no le disputa las props (#73, 11/12)", () => {
+      const main = trade({ ...principal(), planoAt: "2026-12-11T20:39:33.000Z", asentadoAt: "2026-12-11T20:39:43.000Z" });
+      const orden2 = (abiertoAt: string, asentadoAt: string, resultado: number, direccion: "Long" | "Short") => trade({ accountName: "2234971",
+        direccion, quantity: 1, rol: "broker", resultado, abiertoAt, planoAt: abiertoAt, ultimoEventoAt: abiertoAt, asentadoAt });
+      // Las props cierran después de que abren las órdenes y se asientan junto con ellas.
+      const propsQueCierranTarde = props().map((p) => ({ ...p, planoAt: "2026-12-11T20:39:28.000Z", asentadoAt: "2026-12-11T20:39:31.000Z" }));
+      const coberturas = emparejarBrokerYProps([main, ...propsQueCierranTarde,
+        orden2("2026-12-11T20:39:25.000Z", "2026-12-11T20:39:31.000Z", -35.74, "Short"),
+        orden2("2026-12-11T20:39:26.000Z", "2026-12-11T20:39:31.000Z", -90.74, "Long")]);
+      expect(coberturas).toHaveLength(1);
+      expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 56_278 });
+      expect(coberturas[0].props).toHaveLength(2);
+    });
   });
 });
