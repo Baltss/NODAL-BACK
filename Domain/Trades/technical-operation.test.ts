@@ -234,7 +234,7 @@ describe("casos reales de diciembre", () => {
     ], new Date("2026-12-07T22:00:00.000Z"));
 
     expect(operations).toHaveLength(1);
-    expect(operations[0]).toMatchObject({ minimumNetLiquidation: 17_547.74, closingBalance: 17_717, result: 169.26, status: "closed" });
+    expect(operations[0]).toMatchObject({ minimumNetLiquidation: 17_600, closingBalance: 17_717, result: 169.26, status: "closed" });
   });
 
   it("una posición del copiador sin aviso de cierre no se traga el depósito ni el trade siguiente (Ale, 09/12)", () => {
@@ -285,5 +285,20 @@ describe("casos reales de diciembre", () => {
     expect(operations).toHaveLength(2);
     expect(operations[0]).toMatchObject({ direction: "Long", openingBalance: 12_199.06, closingBalance: 12_337.18, result: 138.12, status: "closed" });
     expect(operations[1]).toMatchObject({ openingBalance: 12_337.18, closingBalance: 18_033.48, status: "closed" });
+  });
+
+  it("si Ninja reconecta con la posición ya abierta, el saldo previo es el del trade anterior (Ale, 17/12)", () => {
+    const operations = buildNinjaTechnicalOperations([
+      row(1, "balance", "2026-12-17T15:50:00.000Z", { cashValue: 9_698.4, netLiquidation: 9_698.4, unrealizedProfitLoss: 0 }),
+      // reconexión: efectivo ya descontada la comisión de entrada, sin Net Liquidation
+      row(2, "balance", "2026-12-17T18:17:53.114Z", { cashValue: 9_674.9, netLiquidation: 0, unrealizedProfitLoss: 0 }),
+      row(3, "position", "2026-12-17T18:17:53.135Z", { marketPosition: "Long", quantity: 25 }, "MNQ MAR27"),
+      row(4, "balance", "2026-12-17T18:17:54.845Z", { cashValue: 9_674.9, netLiquidation: 10_529.9, unrealizedProfitLoss: 592.5 }),
+      row(5, "position", "2026-12-17T18:40:00.000Z", { marketPosition: "Flat", quantity: 0 }, "MNQ MAR27"),
+      row(6, "balance", "2026-12-17T18:40:01.000Z", { cashValue: 8_009.4, netLiquidation: 8_009.4, unrealizedProfitLoss: 0 }),
+    ], new Date("2026-12-17T19:00:00.000Z"));
+
+    expect(operations).toHaveLength(1);
+    expect(operations[0]).toMatchObject({ openingBalance: 9_698.4, closingBalance: 8_009.4, result: -1_689, minimumNetLiquidation: 8_009.4 });
   });
 });

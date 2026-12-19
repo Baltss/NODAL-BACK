@@ -35,7 +35,7 @@ function settledCashValue(row: NinjaTelemetryRow): number | null {
   if (row.event_type !== "balance") return null;
   const cashValue = numeric(row.payload.cashValue);
   const netLiquidation = numeric(row.payload.netLiquidation);
-  if (cashValue === null) return null;
+  if (cashValue === null || row.payload.reconnect === true) return null;
   if (netLiquidation === null) return cashValue;
   // Antes de la apertura Ninja puede descontar comisiones unos milisegundos
   // antes de informar la posición. Conservamos el último saldo realmente plano
@@ -161,7 +161,8 @@ function trailingFlatBalance(operation: WorkingOperation): { since: string; cash
 function trailingFlatReadings(operation: WorkingOperation): NinjaTelemetryRow[] | null {
   if (!operation.sawOpenPosition) return null;
   const isFlat = (row: NinjaTelemetryRow) => row.event_type === "balance" && numeric(row.payload.unrealizedProfitLoss) === 0
-    && numeric(row.payload.cashValue) !== null && numeric(row.payload.cashValue) === numeric(row.payload.netLiquidation);
+    && numeric(row.payload.cashValue) !== null
+    && (row.payload.reconnect === true || numeric(row.payload.cashValue) === numeric(row.payload.netLiquidation));
   let first = operation.rows.length;
   while (first > 0 && isFlat(operation.rows[first - 1])) first -= 1;
   return first < operation.rows.length ? operation.rows.slice(first) : null;
@@ -187,17 +188,16 @@ function quietClose(operation: WorkingOperation, at: number): { flatAt: string; 
 
 /**
  * Al reconectar, Ninja manda lecturas con Net Liquidation en 0 (a veces también el
- * efectivo). Net Liquidation es siempre efectivo + no realizado: se recalcula, y si
- * tampoco hay efectivo la lectura no dice nada y se descarta.
+ * efectivo). Sin efectivo no dicen nada y se descartan. Con efectivo, el efectivo es
+ * real pero no se sabe si hay una posición abierta: Net Liquidation queda desconocido
+ * y la lectura se marca como de reconexión.
  */
 function normalizeReading(row: NinjaTelemetryRow): NinjaTelemetryRow | null {
   if (row.event_type !== "balance") return row;
   const cashValue = numeric(row.payload.cashValue);
   const netLiquidation = numeric(row.payload.netLiquidation);
-  const unrealizedProfitLoss = numeric(row.payload.unrealizedProfitLoss);
   if (!cashValue && !netLiquidation) return null;
-  if (netLiquidation === 0 && cashValue !== null && unrealizedProfitLoss !== null)
-    return { ...row, payload: { ...row.payload, netLiquidation: Math.round((cashValue + unrealizedProfitLoss) * 100) / 100 } };
+  if (netLiquidation === 0) return { ...row, payload: { ...row.payload, netLiquidation: null, reconnect: true } };
   return row;
 }
 
@@ -391,6 +391,14 @@ function finishAndSplit(operation: WorkingOperation, settledAt: string | null) {
   return splitDirectionReversals(finish(operation, settledAt), operation.rows);
 }
 
+/** No hay ninguna ejecución ni posición en el intervalo que sigue a la fila. */
+function quietAfter(rows: readonly NinjaTelemetryRow[], index: number, windowMs: number) {
+  const until = Date.parse(rows[index].occurred_at) + windowMs;
+  for (let next = index + 1; next < rows.length && Date.parse(rows[next].occurred_at) < until; next += 1)
+    if (rows[next].event_type !== "balance") return false;
+  return true;
+}
+
 export function buildNinjaTechnicalOperations(
   rows: readonly NinjaTelemetryRow[],
   now = new Date(),
@@ -424,7 +432,10 @@ export function buildNinjaTechnicalOperations(
     }
 
     if (!current && row.event_type === "balance") {
-      const settled = settledCashValue(row);
+      // Una reconexión con la posición ya abierta trae enseguida su aviso de posición:
+      // ese efectivo ya tiene descontada la comisión de entrada y no es el saldo previo.
+      const reconnectAtRest = row.payload.reconnect === true && quietAfter(ordered, rowIndex, settlementWindowMs);
+      const settled = reconnectAtRest ? numeric(row.payload.cashValue) : settledCashValue(row);
       if (settled !== null) previousObserved = true;
       previousBalance = settled ?? previousBalance ?? numeric(row.payload.cashValue);
       continue;
