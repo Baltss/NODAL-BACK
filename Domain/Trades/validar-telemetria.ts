@@ -1,4 +1,4 @@
-export type NinjaExecutionTelemetryEvent = Readonly<{
+export type EventoEjecucion = Readonly<{
   accountName: string;
   connectionName: string;
   eventId: string;
@@ -14,7 +14,7 @@ export type NinjaExecutionTelemetryEvent = Readonly<{
   quantity: number;
 }>;
 
-export type NinjaPositionTelemetryEvent = Readonly<{
+export type EventoPosicion = Readonly<{
   accountName: string;
   averagePrice: number;
   connectionName: string;
@@ -27,7 +27,7 @@ export type NinjaPositionTelemetryEvent = Readonly<{
   quantity: number;
 }>;
 
-export type NinjaBalanceTelemetryEvent = Readonly<{
+export type EventoSaldo = Readonly<{
   accountName: string;
   cashValue: number | null;
   connectionName: string;
@@ -41,94 +41,94 @@ export type NinjaBalanceTelemetryEvent = Readonly<{
   unrealizedProfitLoss: number | null;
 }>;
 
-export type NinjaTradeTelemetryEvent =
-  | NinjaExecutionTelemetryEvent
-  | NinjaPositionTelemetryEvent
-  | NinjaBalanceTelemetryEvent;
+export type EventoTelemetria =
+  | EventoEjecucion
+  | EventoPosicion
+  | EventoSaldo;
 
-export type NinjaTradeTelemetryBatch = Readonly<{
+export type LoteTelemetria = Readonly<{
   batchId: string;
-  events: readonly NinjaTradeTelemetryEvent[];
+  events: readonly EventoTelemetria[];
   kind: "trade_telemetry_batch";
   observedAt: string;
 }>;
 
-const maximumEvents = 100;
-const maximumTextLength = 160;
+const maximoEventos = 100;
+const largoMaximoTexto = 160;
 
-function isText(value: unknown): value is string {
-  return typeof value === "string" && value.length > 0 && value.length <= maximumTextLength;
+function esTexto(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= largoMaximoTexto;
 }
 
-function isTimestamp(value: unknown): value is string {
-  return isText(value) && Number.isFinite(Date.parse(value));
+function esFechaHora(value: unknown): value is string {
+  return esTexto(value) && Number.isFinite(Date.parse(value));
 }
 
-function isNumber(value: unknown): value is number {
+function esNumero(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function isMoney(value: unknown): value is number | null {
-  return value === null || isNumber(value);
+function esDinero(value: unknown): value is number | null {
+  return value === null || esNumero(value);
 }
 
-function hasCommonFields(event: Record<string, unknown>) {
-  return isText(event.eventId)
-    && isTimestamp(event.occurredAt)
-    && isText(event.accountName)
-    && isText(event.connectionName)
-    && isText(event.providerName);
+function tieneCamposComunes(event: Record<string, unknown>) {
+  return esTexto(event.eventId)
+    && esFechaHora(event.occurredAt)
+    && esTexto(event.accountName)
+    && esTexto(event.connectionName)
+    && esTexto(event.providerName);
 }
 
-function isEvent(value: unknown): value is NinjaTradeTelemetryEvent {
+function esEvento(value: unknown): value is EventoTelemetria {
   if (!value || typeof value !== "object") return false;
   const event = value as Record<string, unknown>;
-  if (!hasCommonFields(event)) return false;
+  if (!tieneCamposComunes(event)) return false;
 
   if (event.kind === "position") {
-    return isText(event.instrument)
-      && isText(event.marketPosition)
-      && isNumber(event.averagePrice)
+    return esTexto(event.instrument)
+      && esTexto(event.marketPosition)
+      && esNumero(event.averagePrice)
       && Number.isInteger(event.quantity)
       && Number(event.quantity) >= 0;
   }
   if (event.kind === "execution") {
-    return isText(event.instrument)
-      && isText(event.marketPosition)
-      && isText(event.executionId)
-      && isText(event.orderId)
-      && isText(event.orderAction)
-      && isNumber(event.price)
+    return esTexto(event.instrument)
+      && esTexto(event.marketPosition)
+      && esTexto(event.executionId)
+      && esTexto(event.orderId)
+      && esTexto(event.orderAction)
+      && esNumero(event.price)
       && Number.isInteger(event.quantity)
       && Number(event.quantity) > 0;
   }
   if (event.kind === "balance") {
-    return isMoney(event.cashValue)
-      && isMoney(event.netLiquidation)
-      && isMoney(event.totalCashBalance)
-      && isMoney(event.realizedProfitLoss)
-      && isMoney(event.unrealizedProfitLoss);
+    return esDinero(event.cashValue)
+      && esDinero(event.netLiquidation)
+      && esDinero(event.totalCashBalance)
+      && esDinero(event.realizedProfitLoss)
+      && esDinero(event.unrealizedProfitLoss);
   }
   return false;
 }
 
-export function isNinjaTradeTelemetryBatch(value: unknown): value is NinjaTradeTelemetryBatch {
+export function esLoteTelemetria(value: unknown): value is LoteTelemetria {
   if (!value || typeof value !== "object") return false;
   const payload = value as Record<string, unknown>;
   return payload.kind === "trade_telemetry_batch"
-    && isText(payload.batchId)
-    && isTimestamp(payload.observedAt)
+    && esTexto(payload.batchId)
+    && esFechaHora(payload.observedAt)
     && Array.isArray(payload.events)
     && payload.events.length > 0
-    && payload.events.length <= maximumEvents
-    && payload.events.every(isEvent);
+    && payload.events.length <= maximoEventos
+    && payload.events.every(esEvento);
 }
 
-/** Drop unrecognized fields, including caller-supplied owner/destination IDs. */
-export function normalizeNinjaTradeTelemetryBatch(batch: NinjaTradeTelemetryBatch): NinjaTradeTelemetryBatch {
+/** Descarta campos desconocidos, incluidos ids de dueño o destino que mande el cliente. */
+export function normalizarLoteTelemetria(batch: LoteTelemetria): LoteTelemetria {
   return {
     kind: batch.kind, batchId: batch.batchId, observedAt: batch.observedAt,
-    events: batch.events.map((event): NinjaTradeTelemetryEvent => {
+    events: batch.events.map((event): EventoTelemetria => {
       const common = {
         eventId: event.eventId, occurredAt: event.occurredAt, accountName: event.accountName,
         connectionName: event.connectionName, providerName: event.providerName,

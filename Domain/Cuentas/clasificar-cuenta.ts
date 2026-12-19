@@ -1,0 +1,78 @@
+import type { CuentaEnInventario } from "./validar-inventario";
+
+export type CuentaDetectada = Readonly<{
+  tamanoEnCentavos: number | null;
+  accountName: string;
+  empresa: string | null;
+  codigoEmpresa: string | null;
+  connectionName: string;
+  vistaPrimeraVezAt: string;
+  fase: "Evaluation" | "Funded" | "Live" | null;
+  producto: string | null;
+  fechaCompraSugerida: string;
+  /** "numero": un nombre solo de dígitos puede ser broker o prop; lo confirma el trader. */
+  type: "prop" | "numeric" | "simulator" | "unknown";
+}>;
+
+type ReglaCuentaProp = Readonly<{
+  tamanoEnCentavos: number;
+  empresa: string;
+  codigoEmpresa: string;
+  patron: RegExp;
+  fase: NonNullable<CuentaDetectada["fase"]>;
+  producto: string | null;
+}>;
+
+// Los prefijos más específicos deben evaluarse primero. Solo se incluyen
+// nomenclaturas confirmadas en la matriz vigente.
+const REGLAS_CUENTAS_PROP: readonly ReglaCuentaProp[] = [
+  { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LMXF\d+$/, fase: "Funded", producto: "MAXX" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LMXL\d+$/, fase: "Live", producto: "MAXX" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LMX\d+$/, fase: "Evaluation", producto: "MAXX" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LFE\d+$/, fase: "Evaluation", producto: "Flex" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LFF\d+$/, fase: "Funded", producto: "Flex" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LFL\d+$/, fase: "Live", producto: "Flex" },
+  { tamanoEnCentavos: 5_000_000, empresa: "My Funded Futures", codigoEmpresa: "MFF", patron: /^MFFUEVRPD[A-Z0-9]+$/, fase: "Evaluation", producto: "Rapid EOD" },
+  { tamanoEnCentavos: 5_000_000, empresa: "My Funded Futures", codigoEmpresa: "MFF", patron: /^MFFUSFREOD[A-Z0-9]+$/, fase: "Funded", producto: "Rapid EOD" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Topstep", codigoEmpresa: "TOPSTEP", patron: /^50KTC-V2-[A-Z0-9-]+$/, fase: "Evaluation", producto: "Trading Combine" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Topstep", codigoEmpresa: "TOPSTEP", patron: /^EXPRESS-V2-CT-[A-Z0-9-]+$/, fase: "Funded", producto: "Express" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Topstep", codigoEmpresa: "TOPSTEP", patron: /^TOPX[A-Z0-9-]+$/, fase: "Live", producto: null },
+  { tamanoEnCentavos: 5_000_000, empresa: "Funded Futures Family", codigoEmpresa: "FFF", patron: /^FFFUNDED\d{6}$/, fase: "Funded", producto: "Prime 50K" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Funded Futures Family", codigoEmpresa: "FFF", patron: /^FFF\d{6}$/, fase: "Evaluation", producto: "Prime 50K" },
+  // El alcance aprobado por el usuario para esta nomenclatura es FTMO Futures
+  // Growth 50K. Funded y Live permanecen pendientes de ejemplos reales.
+  { tamanoEnCentavos: 5_000_000, empresa: "FTMO", codigoEmpresa: "FTMO", patron: /^FTMO\d+$/, fase: "Evaluation", producto: "Growth" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Tradeify", codigoEmpresa: "TRADEFY", patron: /^FTDFYSLX50[A-Z0-9-]*$/, fase: "Funded", producto: "Select Flex" },
+  { tamanoEnCentavos: 2_500_000, empresa: "Tradeify", codigoEmpresa: "TRADEFY", patron: /^TDFYSL25[A-Z0-9-]*$/, fase: "Evaluation", producto: "Select" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Tradeify", codigoEmpresa: "TRADEFY", patron: /^TDFYSL50[A-Z0-9-]*$/, fase: "Evaluation", producto: "Select" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Take Profit Trader", codigoEmpresa: "TPT", patron: /^TAKEPROFITPRO[A-Z0-9-]*$/, fase: "Funded", producto: "PRO" },
+  { tamanoEnCentavos: 5_000_000, empresa: "Take Profit Trader", codigoEmpresa: "TPT", patron: /^TAKEPROFIT[A-Z0-9-]*$/, fase: "Evaluation", producto: null },
+];
+
+function fechaEnBuenosAires(fechaIso: string) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires", year: "numeric",
+  }).formatToParts(new Date(fechaIso));
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
+  return `${value("year")}-${value("month")}-${value("day")}`;
+}
+
+export function tieneReglaDeRiesgoAprobada(cuenta: CuentaDetectada) {
+  return cuenta.type === "prop"
+    && (cuenta.codigoEmpresa !== "FTMO" || cuenta.producto === "Growth");
+}
+
+export function clasificarCuenta(cuenta: CuentaEnInventario, vistaPrimeraVezAt: string): CuentaDetectada {
+  const name = cuenta.accountName.trim().toUpperCase();
+  const common = { accountName: cuenta.accountName, connectionName: cuenta.connectionName, vistaPrimeraVezAt, fechaCompraSugerida: fechaEnBuenosAires(vistaPrimeraVezAt) };
+
+  if (/^SIM(?:\d+|BROKER)$/.test(name) || cuenta.connectionName.toLowerCase().includes("simulated"))
+    return { ...common, tamanoEnCentavos: null, empresa: null, codigoEmpresa: null, fase: null, producto: null, type: "simulator" };
+
+  const rule = REGLAS_CUENTAS_PROP.find((candidate) => candidate.patron.test(name));
+  if (rule) return { ...common, tamanoEnCentavos: rule.tamanoEnCentavos, empresa: rule.empresa, codigoEmpresa: rule.codigoEmpresa, fase: rule.fase, producto: rule.producto, type: "prop" };
+
+  // Brokers y algunas prop (Tradeify Live, FTMO) usan solo dígitos: no se adivina.
+  if (/^\d+$/.test(name)) return { ...common, tamanoEnCentavos: null, empresa: null, codigoEmpresa: null, fase: null, producto: null, type: "numeric" };
+  return { ...common, tamanoEnCentavos: null, empresa: null, codigoEmpresa: null, fase: null, producto: null, type: "unknown" };
+}

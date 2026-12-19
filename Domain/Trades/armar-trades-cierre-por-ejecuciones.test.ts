@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 
-import type { NinjaTelemetryRow } from "./operation-probe";
-import { buildNinjaTechnicalOperations } from "./technical-operation";
+import type { FilaTelemetria } from "./estado-en-vivo";
+import { armarTradesDeCuenta } from "./armar-trades";
 
 // Real broker 2234971 events of 2026-12-10 (trade with Alanis + Replikanto burst), trimmed to
-// the rows that decide the outcome. Each NinjaTrader installation reports the same orders
+// the filas that decide the outcome. Each NinjaTrader installation reports the same orders
 // with different labels and timing, so both copies are kept.
-type Compact =
-  | [id: number, "x", time: string, action: string, quantity: number, price: number, executionId: string]
-  | [id: number, "p", time: string, position: "Long" | "Short" | "Flat", quantity: number]
-  | [id: number, "b", time: string, cash: number, netLiquidation: number, unrealized: number];
+type Compacto =
+  | [id: number, "x", hora: string, action: string, quantity: number, price: number, executionId: string]
+  | [id: number, "p", hora: string, posicion: "Long" | "Short" | "Flat", quantity: number]
+  | [id: number, "b", hora: string, cash: number, netLiquidation: number, unrealized: number];
 
-const day = (time: string) => `2026-12-10T${time}Z`;
-function rows(events: readonly Compact[], instrument = "NQ DEC26"): NinjaTelemetryRow[] {
+const dia = (hora: string) => `2026-12-10T${hora}Z`;
+function filas(events: readonly Compacto[], instrument = "NQ DEC26"): FilaTelemetria[] {
   return events.map((event) => {
-    const base = { account_name: "2234971", connection_name: "Live", id: event[0], occurred_at: day(event[2]) };
+    const base = { account_name: "2234971", connection_name: "Live", id: event[0], occurred_at: dia(event[2]) };
     if (event[1] === "x") return { ...base, event_type: "execution", instrument,
       payload: { orderAction: event[3], quantity: event[4], price: event[5], executionId: event[6] } };
     if (event[1] === "p") return { ...base, event_type: "position", instrument,
@@ -25,8 +25,8 @@ function rows(events: readonly Compact[], instrument = "NQ DEC26"): NinjaTelemet
 }
 
 // Alanis' PC: SellShort/BuyToCover labels (even "BuyToCover" opening a long); the final
-// BuyToCover of the copier burst never gets its Flat position report.
-const alanisCopy: Compact[] = [
+// BuyToCover of the copier burst never gets its Flat posicion report.
+const copiaAlanis: Compacto[] = [
   [299377, "x", "17:58:44.938", "SellShort", 1, 26212, "210400557824"],
   [299395, "x", "17:58:44.938", "SellShort", 1, 26211.75, "210400558592"],
   [299384, "b", "17:58:45.099246", 17430.32, 17431.7, 0],
@@ -63,9 +63,9 @@ const alanisCopy: Compact[] = [
   [300816, "b", "18:01:08.484197", 18748, 18748, 0],
 ];
 
-// The user's PC: Buy/Sell labels; positions and balances arrive ~9.5 s after the fills,
-// so the last position report ("Short 1") is stale and arrives after the account is flat.
-const ownCopy: Compact[] = [
+// The user's PC: Buy/Sell labels; posiciones and balances arrive ~9.5 s after the fills,
+// so the last posicion report ("Short 1") is stale and arrives after the cuenta is flat.
+const copiaPropia: Compacto[] = [
   [299378, "x", "17:58:44.938", "Sell", 1, 26212, "210400557824"],
   [299413, "x", "17:58:44.938", "Sell", 1, 26211.75, "210400558592"],
   [299410, "b", "17:58:54.439576", 17430.32, 17431.7, 0],
@@ -104,53 +104,53 @@ const ownCopy: Compact[] = [
   [300815, "b", "18:01:16.876945", 18748, 18748, 0],
 ];
 
-const build = (events: readonly Compact[], now: string) =>
-  buildNinjaTechnicalOperations(rows(events), new Date(day(now)), 17431.7);
+const armar = (events: readonly Compacto[], now: string) =>
+  armarTradesDeCuenta(filas(events), new Date(dia(now)), 17431.7);
 
 describe("cierre por ejecuciones netas (trade real del 10/12 con ráfaga del Replikanto)", () => {
   it("cierra la copia de la PC de Alanis aunque falte el aviso Flat final", () => {
-    const operations = build(alanisCopy, "18:01:30.000");
-    expect(operations).toHaveLength(1);
-    expect(operations[0]).toMatchObject({
-      status: "closed", flatAt: day("18:01:06.385"), openingBalance: 17431.7, closingBalance: 18748, result: 1316.3,
+    const trades = armar(copiaAlanis, "18:01:30.000");
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({
+      estado: "closed", planoAt: dia("18:01:06.385"), saldoInicial: 17431.7, saldoFinal: 18748, resultado: 1316.3,
     });
   });
 
   it("cierra la copia de la PC propia aunque el último aviso de posición sea un 'Short 1' atrasado", () => {
-    const operations = build(ownCopy, "18:01:40.000");
-    expect(operations).toHaveLength(1);
-    expect(operations[0]).toMatchObject({
-      status: "closed", flatAt: day("18:01:06.385"), openingBalance: 17431.7, closingBalance: 18748, result: 1316.3,
+    const trades = armar(copiaPropia, "18:01:40.000");
+    expect(trades).toHaveLength(1);
+    expect(trades[0]).toMatchObject({
+      estado: "closed", planoAt: dia("18:01:06.385"), saldoInicial: 17431.7, saldoFinal: 18748, resultado: 1316.3,
     });
   });
 
   it("las dos copias del mismo broker llegan al mismo resultado", () => {
-    expect([build(alanisCopy, "18:01:40.000")[0].result, build(ownCopy, "18:01:40.000")[0].result]).toEqual([1316.3, 1316.3]);
+    expect([armar(copiaAlanis, "18:01:40.000")[0].resultado, armar(copiaPropia, "18:01:40.000")[0].resultado]).toEqual([1316.3, 1316.3]);
   });
 
   it("una pasada dentro de la espera lo deja 'asentándose' (no 'abierto') para que el latido lo cierre sin más eventos", () => {
     // The real pass ran a few seconds after the last event; NinjaTrader then sent nothing more.
     // Only a settling trade schedules the next pass, so it must not stay "open".
-    expect(build(alanisCopy, "18:01:10.000")[0]).toMatchObject({ status: "settling", flatAt: day("18:01:06.385"), closingBalance: 18748 });
-    expect(build(ownCopy, "18:01:20.000")[0]).toMatchObject({ status: "settling", flatAt: day("18:01:06.385"), closingBalance: 18748 });
+    expect(armar(copiaAlanis, "18:01:10.000")[0]).toMatchObject({ estado: "settling", planoAt: dia("18:01:06.385"), saldoFinal: 18748 });
+    expect(armar(copiaPropia, "18:01:20.000")[0]).toMatchObject({ estado: "settling", planoAt: dia("18:01:06.385"), saldoFinal: 18748 });
   });
 
   it("respeta la espera de 10 segundos después del último evento", () => {
-    expect(build(alanisCopy, "18:01:15.000")[0].status).not.toBe("closed");
-    expect(build(ownCopy, "18:01:25.000")[0].status).not.toBe("closed");
+    expect(armar(copiaAlanis, "18:01:15.000")[0].estado).not.toBe("closed");
+    expect(armar(copiaPropia, "18:01:25.000")[0].estado).not.toBe("closed");
   });
 
   it("no separa la ráfaga en tramos cuando una ejecución quedó fuera de todo tramo (protección 3)", () => {
     // Splitting by Flat reports would leave the last copier fill (−55) out and book it as cost.
-    const operations = build(alanisCopy, "18:01:30.000");
-    expect(operations.map((operation) => operation.result)).toEqual([1316.3]);
+    const trades = armar(copiaAlanis, "18:01:30.000");
+    expect(trades.map((trade) => trade.resultado)).toEqual([1316.3]);
   });
 });
 
 describe("protecciones contra cierres falsos", () => {
   it("protección 1: una posición previa no se cierra aunque las ejecuciones de la ventana sumen cero", () => {
     // Short 1 was already open; inside the window a scalp buys 1 and sells 1. Floating P&L keeps moving.
-    const operations = build([
+    const trades = armar([
       [1, "p", "15:00:00.000", "Short", 1],
       [2, "b", "15:00:00.100", 17000, 16950, -50],
       [3, "x", "15:00:05.000", "Buy", 1, 26100, "a"],
@@ -158,27 +158,27 @@ describe("protecciones contra cierres falsos", () => {
       [5, "b", "15:00:21.000", 17090, 17020, -70],
       [6, "b", "15:00:22.000", 17090, 17030, -60],
     ], "15:01:00.000");
-    expect(operations[0].status).toBe("open");
+    expect(trades[0].estado).toBe("open");
   });
 
   it("protección 1: no cierra si el último saldo no está asentado (Net Liquidation distinto del efectivo)", () => {
-    const events: Compact[] = [...alanisCopy.slice(0, -1), [300816, "b", "18:01:08.484197", 18748, 18750.87, 0]];
-    expect(build(events, "18:01:30.000")[0].status).not.toBe("closed");
+    const events: Compacto[] = [...copiaAlanis.slice(0, -1), [300816, "b", "18:01:08.484197", 18748, 18750.87, 0]];
+    expect(armar(events, "18:01:30.000")[0].estado).not.toBe("closed");
   });
 
   it("protección 1: no cierra si la ganancia no realizada del último saldo no es cero", () => {
     // Settled cash (cash = Net Liquidation) but floating P&L still reported: only the P&L rule can stop it.
-    const events: Compact[] = [...alanisCopy.slice(0, -1), [300816, "b", "18:01:08.484197", 18748, 18748, 5]];
-    expect(build(events, "18:01:30.000")[0].status).not.toBe("closed");
+    const events: Compacto[] = [...copiaAlanis.slice(0, -1), [300816, "b", "18:01:08.484197", 18748, 18748, 5]];
+    expect(armar(events, "18:01:30.000")[0].estado).not.toBe("closed");
   });
 
   it("protección 1: una posición informada después del último saldo plano sigue abierta", () => {
-    const events: Compact[] = [...ownCopy, [300900, "p", "18:01:17.000000", "Short", 1]];
-    expect(build(events, "18:01:40.000")[0].status).not.toBe("closed");
+    const events: Compacto[] = [...copiaPropia, [300900, "p", "18:01:17.000000", "Short", 1]];
+    expect(armar(events, "18:01:40.000")[0].estado).not.toBe("closed");
   });
 
   it("protección 2: una ejecución reenviada con el mismo executionId se cuenta una sola vez", () => {
-    const events: Compact[] = [
+    const events: Compacto[] = [
       [1, "b", "16:00:00.000", 10000, 10000, 0],
       [2, "x", "16:00:01.000", "SellShort", 1, 26000, "e1"],
       [3, "p", "16:00:01.100", "Short", 1],
@@ -186,11 +186,11 @@ describe("protecciones contra cierres falsos", () => {
       [5, "x", "16:00:30.000", "BuyToCover", 1, 25990, "e2"],
       [6, "b", "16:00:31.000", 10195.7, 10195.7, 0],
     ];
-    expect(build(events, "16:01:00.000")[0]).toMatchObject({ status: "closed", closingBalance: 10195.7 });
+    expect(armar(events, "16:01:00.000")[0]).toMatchObject({ estado: "closed", saldoFinal: 10195.7 });
   });
 
   it("protección 2: ejecuciones que no suman cero no cierran (faltan ejecuciones de cierre, caso NQ de Ale 09/12)", () => {
-    const operations = build([
+    const trades = armar([
       [1, "b", "15:18:00.000", 4996, 4996, 0],
       [2, "x", "15:18:15.079", "Sell", 2, 26873, "s1"],
       [3, "x", "15:18:15.079", "Sell", 1, 26872.75, "s2"],
@@ -202,52 +202,52 @@ describe("protecciones contra cierres falsos", () => {
       [9, "b", "15:20:35.464", 4939.43, 4944.43, 5],
       [10, "b", "15:20:41.857", 5086.56, 5086.56, 0],
     ], "15:30:00.000");
-    expect(operations[0].status).toBe("open");
+    expect(trades[0].estado).toBe("open");
   });
 
   it("cierra por ejecuciones aunque NinjaTrader nunca informe la posición abierta; la dirección sale de la primera ejecución (Ale, 10/12)", () => {
-    const operations = build([
+    const trades = armar([
       [1, "b", "16:00:00.000", 10000, 10000, 0],
       [2, "x", "16:00:01.000", "Buy", 1, 26000, "f1"],
       [3, "x", "16:00:20.000", "Sell", 1, 26010, "f2"],
       [4, "b", "16:00:21.000", 10195.7, 10195.7, 0],
     ], "16:01:00.000");
-    expect(operations[0]).toMatchObject({ status: "closed", direction: "Long", quantity: 1, openingBalance: 10000, closingBalance: 10195.7 });
+    expect(trades[0]).toMatchObject({ estado: "closed", direccion: "Long", quantity: 1, saldoInicial: 10000, saldoFinal: 10195.7 });
   });
 
   it("no cierra con una acción de orden desconocida", () => {
-    const events: Compact[] = alanisCopy.map((event) =>
+    const events: Compacto[] = copiaAlanis.map((event) =>
       // Replaces a sell: reading the unknown action as a sell would net to zero and close.
       event[0] === 300810 ? [300810, "x", "18:01:05.982", "Exercise", 1, 26175.75, "210401564416"] : event);
-    expect(build(events, "18:01:30.000")[0].status).not.toBe("closed");
+    expect(armar(events, "18:01:30.000")[0].estado).not.toBe("closed");
   });
 
   it("no cierra si un instrumento informó posición abierta sin ninguna ejecución", () => {
-    const nq = rows([
+    const nq = filas([
       [1, "b", "16:00:00.000", 10000, 10000, 0],
       [2, "x", "16:00:01.000", "Buy", 1, 26000, "n1"],
       [3, "p", "16:00:01.100", "Long", 1],
       [4, "x", "16:00:20.000", "Sell", 1, 26010, "n2"],
     ]);
-    const micro = rows([[5, "p", "16:00:02.100", "Long", 1]], "MNQ DEC26");
-    const balance = rows([[7, "b", "16:00:21.000", 10195.7, 10195.7, 0]]);
-    const operations = buildNinjaTechnicalOperations([...nq, ...micro, ...balance], new Date(day("16:01:00.000")), 10000);
-    expect(operations[0].status).toBe("open");
+    const micro = filas([[5, "p", "16:00:02.100", "Long", 1]], "MNQ DEC26");
+    const saldo = filas([[7, "b", "16:00:21.000", 10195.7, 10195.7, 0]]);
+    const trades = armarTradesDeCuenta([...nq, ...micro, ...saldo], new Date(dia("16:01:00.000")), 10000);
+    expect(trades[0].estado).toBe("open");
   });
 
   it("no cierra si otro instrumento del mismo trade sigue con contratos abiertos", () => {
-    const mixed = rows([
+    const mixed = filas([
       [1, "b", "16:00:00.000", 10000, 10000, 0],
       [2, "x", "16:00:01.000", "Buy", 1, 26000, "n1"],
       [3, "p", "16:00:01.100", "Long", 1],
       [4, "x", "16:00:20.000", "Sell", 1, 26010, "n2"],
     ]);
-    const micro = rows([
+    const micro = filas([
       [5, "x", "16:00:02.000", "Buy", 1, 26001, "m1"],
       [6, "p", "16:00:02.100", "Long", 1],
     ], "MNQ DEC26");
-    const balance = rows([[7, "b", "16:00:21.000", 10195.7, 10195.7, 0]]);
-    const operations = buildNinjaTechnicalOperations([...mixed, ...micro, ...balance], new Date(day("16:01:00.000")), 10000);
-    expect(operations[0].status).toBe("open");
+    const saldo = filas([[7, "b", "16:00:21.000", 10195.7, 10195.7, 0]]);
+    const trades = armarTradesDeCuenta([...mixed, ...micro, ...saldo], new Date(dia("16:01:00.000")), 10000);
+    expect(trades[0].estado).toBe("open");
   });
 });

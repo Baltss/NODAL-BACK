@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  getNinjaSnapshotSummary,
-  isNinjaInventorySnapshot,
-  normalizeNinjaInventorySnapshot,
-} from "./ingestion-payload";
+  resumenDelInventario,
+  esInventario,
+  normalizarInventario,
+} from "./validar-inventario";
 
-const snapshot = {
+const inventario = {
   accounts: [
     {
       accountName: "LFE05088021070001",
@@ -27,33 +27,33 @@ const snapshot = {
 
 describe("Ninja ingestion payload", () => {
   it("accepts a bounded inventory snapshot", () => {
-    expect(isNinjaInventorySnapshot(snapshot)).toBe(true);
+    expect(esInventario(inventario)).toBe(true);
   });
 
   it("rejects malformed monetary values", () => {
     expect(
-      isNinjaInventorySnapshot({
-        ...snapshot,
-        accounts: [{ ...snapshot.accounts[0], cashValue: "50000" }],
+      esInventario({
+        ...inventario,
+        accounts: [{ ...inventario.accounts[0], cashValue: "50000" }],
       }),
     ).toBe(false);
   });
 
   it("creates an allowlisted diagnostic summary without identifiers or balances", () => {
-    expect(getNinjaSnapshotSummary(snapshot)).toEqual({
-      accountCount: 1,
-      connectionCount: 1,
+    expect(resumenDelInventario(inventario)).toEqual({
+      cantidadCuentas: 1,
+      cantidadConexiones: 1,
     });
   });
 
   it("rejects invalid dates before account classification", () => {
-    expect(isNinjaInventorySnapshot({ ...snapshot, observedAt: "not-a-date" })).toBe(false);
+    expect(esInventario({ ...inventario, observedAt: "not-a-date" })).toBe(false);
   });
 
   it("strips extra fields without changing contract values", () => {
-    const extended = { ...snapshot, ownerUserId: "other-user",
-      accounts: [{ ...snapshot.accounts[0], secret: "do-not-store" }],
+    const extended = { ...inventario, ownerUserId: "other-user",
+      accounts: [{ ...inventario.accounts[0], secret: "do-not-store" }],
     };
-    expect(normalizeNinjaInventorySnapshot(extended)).toEqual(snapshot);
+    expect(normalizarInventario(extended)).toEqual(inventario);
   });
 });

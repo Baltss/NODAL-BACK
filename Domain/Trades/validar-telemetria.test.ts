@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { isNinjaTradeTelemetryBatch } from "./trade-telemetry";
+import { esLoteTelemetria } from "./validar-telemetria";
 
-const position = {
+const posicion = {
   accountName: "Sim101",
   averagePrice: 24_100.25,
   connectionName: "Ninja Mauri",
@@ -17,9 +17,9 @@ const position = {
 
 describe("Ninja trade telemetry", () => {
   it("acepta eventos acotados de posición, ejecución y saldo", () => {
-    expect(isNinjaTradeTelemetryBatch({
+    expect(esLoteTelemetria({
       batchId: "batch-1",
-      events: [position, {
+      events: [posicion, {
         accountName: "Sim101", connectionName: "Ninja Mauri", eventId: "execution-1",
         executionId: "exec-123", instrument: "NQ 12-26", kind: "execution",
         marketPosition: "Long", occurredAt: "2026-09-07T18:00:00.100Z",
@@ -37,9 +37,9 @@ describe("Ninja trade telemetry", () => {
   });
 
   it("rechaza cantidades de ejecución inválidas", () => {
-    expect(isNinjaTradeTelemetryBatch({
+    expect(esLoteTelemetria({
       batchId: "batch-1",
-      events: [{ ...position, kind: "execution", quantity: 0 }],
+      events: [{ ...posicion, kind: "execution", quantity: 0 }],
       kind: "trade_telemetry_batch",
       observedAt: "2026-09-07T18:00:01.000Z",
     })).toBe(false);

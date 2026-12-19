@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { NinjaTelemetryRow } from '../../Domain/Trades/operation-probe';
+import type { FilaTelemetria } from '../../Domain/Trades/estado-en-vivo';
 import { armarTrades } from './SV_Trades';
 
 let id = 0;
-const fila = (cuenta: string, conexion: string, tipo: NinjaTelemetryRow['event_type'], at: string, payload: Record<string, unknown>): NinjaTelemetryRow => ({
+const fila = (cuenta: string, conexion: string, tipo: FilaTelemetria['event_type'], at: string, payload: Record<string, unknown>): FilaTelemetria => ({
   id: ++id, account_name: cuenta, connection_name: conexion, event_type: tipo, instrument: 'NQ 03-27', occurred_at: at, payload
 });
 const saldo = (cuenta: string, conexion: string, at: string, cash: number) =>
@@ -21,6 +21,6 @@ describe('armarTrades', () => {
     ];
     const trades = armarTrades(filas, new Date('2026-12-11T21:00:00Z'));
     expect(trades).toHaveLength(1);
-    expect(trades[0]).toMatchObject({ accountName: '2234971', status: 'closed', result: 100 });
+    expect(trades[0]).toMatchObject({ accountName: '2234971', estado: 'closed', resultado: 100 });
   });
 });
