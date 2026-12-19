@@ -259,4 +259,29 @@ describe("casos reales de diciembre", () => {
     expect(operations[0]).toMatchObject({ openingBalance: 4_996, closingBalance: 5_086.56, result: 90.56, status: "closed" });
     expect(operations[1]).toMatchObject({ openingBalance: 10_063.56, closingBalance: 12_115, status: "closed" });
   });
+
+  it("un trade sin aviso de posición abierta cierra por sus ejecuciones y no toma un saldo inicial falso (Ale, 10/12)", () => {
+    const x = (id: number, at: string, action: string, price: number) =>
+      row(id, "execution", `2026-12-10T${at}Z`, { orderAction: action, quantity: 1, price, executionId: `e${id}` }, "MNQ DEC26");
+    const b = (id: number, at: string, cashValue: number, netLiquidation: number, unrealizedProfitLoss: number) =>
+      row(id, "balance", `2026-12-10T${at}Z`, { cashValue, netLiquidation, unrealizedProfitLoss });
+    const operations = buildNinjaTechnicalOperations([
+      b(1, "14:30:00.000", 12_199.06, 0, 0),
+      x(2, "14:37:49.150", "Buy", 25_700),
+      b(3, "14:41:20.000", 12_198.12, 12_390.12, 194.5),
+      x(4, "14:41:25.000", "Sell", 25_770),
+      row(5, "position", "2026-12-10T14:41:27.000Z", { marketPosition: "Flat", quantity: 0 }, "MNQ DEC26"),
+      b(6, "14:41:28.000", 12_197.18, 12_340.62, 145),
+      b(7, "14:41:29.000", 12_337.18, 12_482.18, 0),
+      b(8, "14:41:30.000", 12_337.18, 12_337.18, 0),
+      b(9, "15:35:15.000", 12_337.18, 0, 0),
+      row(10, "position", "2026-12-10T17:48:17.000Z", { marketPosition: "Short", quantity: 5 }, "NQ DEC26"),
+      row(11, "position", "2026-12-10T18:00:21.000Z", { marketPosition: "Flat", quantity: 0 }, "NQ DEC26"),
+      b(12, "18:00:22.000", 18_033.48, 18_033.48, 0),
+    ], new Date("2026-12-10T19:00:00.000Z"));
+
+    expect(operations).toHaveLength(2);
+    expect(operations[0]).toMatchObject({ direction: "Long", openingBalance: 12_199.06, closingBalance: 12_337.18, result: 138.12, status: "closed" });
+    expect(operations[1]).toMatchObject({ openingBalance: 12_337.18, closingBalance: 18_033.48, status: "closed" });
+  });
 });

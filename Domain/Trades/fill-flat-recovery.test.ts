@@ -205,14 +205,14 @@ describe("protecciones contra cierres falsos", () => {
     expect(operations[0].status).toBe("open");
   });
 
-  it("no cierra por ejecuciones si NinjaTrader nunca informó una posición (sin dirección no se puede emparejar)", () => {
+  it("cierra por ejecuciones aunque NinjaTrader nunca informe la posición abierta; la dirección sale de la primera ejecución (Ale, 10/12)", () => {
     const operations = build([
       [1, "b", "16:00:00.000", 10000, 10000, 0],
       [2, "x", "16:00:01.000", "Buy", 1, 26000, "f1"],
       [3, "x", "16:00:20.000", "Sell", 1, 26010, "f2"],
       [4, "b", "16:00:21.000", 10195.7, 10195.7, 0],
     ], "16:01:00.000");
-    expect(operations[0].status).toBe("open");
+    expect(operations[0]).toMatchObject({ status: "closed", direction: "Long", quantity: 1, openingBalance: 10000, closingBalance: 10195.7 });
   });
 
   it("no cierra con una acción de orden desconocida", () => {

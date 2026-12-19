@@ -117,8 +117,17 @@ function countFill(operation: WorkingOperation, execution: NinjaTelemetryRow) {
     operation.fillsReadable = false;
     return;
   }
-  operation.fillNet.set(execution.instrument, (operation.fillNet.get(execution.instrument) ?? 0) + sign * quantity);
+  const net = (operation.fillNet.get(execution.instrument) ?? 0) + sign * quantity;
+  operation.fillNet.set(execution.instrument, net);
   if (!operation.lastFillAt || execution.occurred_at >= operation.lastFillAt) operation.lastFillAt = execution.occurred_at;
+  // Las ejecuciones son el dato verdadero: abren la posición aunque Ninja no mande el aviso.
+  if (net !== 0) {
+    operation.sawOpenPosition = true;
+    operation.direction ??= sign > 0 ? "Long" : "Short";
+    operation.quantity = Math.max(operation.quantity, Math.abs(net));
+    operation.flatAt = null;
+    operation.closingBalance = null;
+  }
 }
 
 /** A missing or stale Flat report must not override complete fill evidence. When every
@@ -472,8 +481,9 @@ export function buildNinjaTechnicalOperations(
       const cashValue = numeric(row.payload.cashValue);
       const netLiquidation = numeric(row.payload.netLiquidation);
       const unrealizedProfitLoss = numeric(row.payload.unrealizedProfitLoss);
-      if (!current.sawOpenPosition && current.executionCount > 0 && netLiquidation !== null
-        && unrealizedProfitLoss === 0) {
+      const fillsOpen = [...current.fillNet.values()].some((quantity) => quantity !== 0)
+        || (!current.fillsReadable && current.executionCount > 0);
+      if (current.positions.size === 0 && fillsOpen && netLiquidation !== null && unrealizedProfitLoss === 0) {
         // Algunos proveedores descuentan la comisión de entrada antes de emitir
         // la primera posición. En ese instante el Net Liquidation todavía conserva
         // el saldo anterior al trade y es una referencia más completa que CashValue.
