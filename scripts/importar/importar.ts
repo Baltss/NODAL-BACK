@@ -59,19 +59,19 @@ export async function importar(viejo: pg.Pool, nuevo: pg.Pool, emails: readonly 
     ultimo = rows[rows.length - 1].id;
   }
 
+  // Se pagina por id: la fecha tiene microsegundos y JavaScript solo milisegundos.
   let inventarios = 0;
-  for (let ultimo = { at: '1970-01-01T00:00:00Z', id: '00000000-0000-0000-0000-000000000000' }; ; ) {
+  for (let ultimo = '00000000-0000-0000-0000-000000000000'; ; ) {
     const { rows } = await viejo.query<NinjaInventarioNuevo & { id: string }>(
       `select id, coalesce(physical_connector_id, connector_id) conector_id, event_id, observed_at observado_at, received_at recibido_at, accounts cuentas
          from ninja_inventory_snapshots
-        where coalesce(physical_connector_id, connector_id) = any($1::uuid[]) and observed_at >= $2 and (observed_at, id) > ($3::timestamptz, $4::uuid)
-        order by observed_at, id limit ${PAGINA}`,
-      [pcs, desde, ultimo.at, ultimo.id]
+        where coalesce(physical_connector_id, connector_id) = any($1::uuid[]) and observed_at >= $2 and id > $3::uuid
+        order by id limit ${PAGINA}`,
+      [pcs, desde, ultimo]
     );
     if (!rows.length) break;
     inventarios += await insertarInventarios(nuevo, rows);
-    const fin = rows[rows.length - 1];
-    ultimo = { at: new Date(fin.observado_at).toISOString(), id: fin.id };
+    ultimo = rows[rows.length - 1].id;
   }
 
   return { usuarios: usuarios.rowCount ?? 0, identidades: identidades.rowCount ?? 0, conectores: pcs.length, eventos, inventarios };

@@ -36,8 +36,8 @@ describe.skipIf(!urlNueva || !urlVieja)('importar', () => {
         ('${PC}', '${PC}', 'e2', 'balance', '2234971', 'Live', '2026-12-10T18:00:01Z', now(), '{"cashValue":1}'),
         ('${PC}', '${PC}', 'e0', 'execution', '2234971', 'Live', '2026-11-30T18:00:00Z', now(), '{"executionId":"X0"}');
       insert into ninja_inventory_snapshots (connector_id, physical_connector_id, event_id, observed_at, received_at, accounts) values
-        ('${PC}', '${PC}', 'i1', '2026-12-10T17:00:00Z', now(), '[]'),
-        ('${DESTINO}', '${PC}', 'i1', '2026-12-10T17:00:00Z', now(), '[]');`);
+        ('${PC}', '${PC}', 'i1', '2026-12-10T17:00:00.123456Z', now(), '[]'),
+        ('${DESTINO}', '${PC}', 'i1', '2026-12-10T17:00:00.123456Z', now(), '[]');`);
   });
   afterAll(async () => {
     await nuevo.end();

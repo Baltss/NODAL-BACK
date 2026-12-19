@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "importar": "tsx --env-file=.env scripts/importar.ts"
+    "importar": "tsx --env-file=.env scripts/importar.ts",
+    "replay": "tsx --env-file=.env scripts/replay.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
