@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { db } from '../../DataBase/db';
 import { bearer, conectorSeguro, responderConector } from '../../Middlewares/conector';
+import { leerInstalador, ofertaDeActualizacion } from '../../Services/Conector/SV_Actualizacion';
 import { latido, leerLoteV2, recibirInventario, recibirTelemetria, renovarSesion, vincularIdentidad, vincularPC } from '../../Services/Conector/SV_Conector';
 
 type Conector = { id: string; usuario_id: string };
@@ -34,8 +35,8 @@ export const VincularIdentidad_CTS = conectorSeguro(async (req: Request, res: Re
 // POST /heartbeat: presencia y versión (el cuerpo es opcional en conectores viejos).
 export const Latido_CTS = conectorSeguro(async (req: Request, res: Response) => {
   await latido(db(), (res.locals.conector as Conector).id, cuerpo(req).connectorVersion);
-  // shortcut: sin oferta de actualización hasta que exista el instalador de v2 (T15).
-  responderConector(res, 202, { accepted: true });
+  const update = await ofertaDeActualizacion();
+  responderConector(res, 202, update ? { accepted: true, update } : { accepted: true });
 });
 
 // POST /ingest: inventario de cuentas de la PC.
@@ -53,5 +54,10 @@ export const RecibirTelemetria_CTS = conectorSeguro(async (req: Request, res: Re
   responderConector(res, 200, { protocol: 2, batchId: lote.batchId, receipts });
 });
 
-// POST /update: todavía no hay instalador de v2 para ofrecer.
-export const Actualizacion_CTS = (_req: Request, res: Response) => { res.status(404).type('text').send('No hay una actualización disponible.'); };
+// POST /update: solo un conector autenticado descarga el instalador que va a correr solo.
+export const Actualizacion_CTS = conectorSeguro(async (_req: Request, res: Response) => {
+  const exe = await leerInstalador();
+  if (!exe) { res.status(404).type('text').send('No hay una actualización disponible.'); return; }
+  res.set({ 'Cache-Control': 'private, no-store, max-age=0', 'Content-Type': 'application/vnd.microsoft.portable-executable', 'X-Content-Type-Options': 'nosniff' });
+  res.send(exe);
+});

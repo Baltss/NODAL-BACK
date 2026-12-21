@@ -56,6 +56,9 @@ describe.skipIf(!url)('contrato del conector', () => {
     expect(r.status).toBe(202);
     expect(r.headers.get('cache-control')).toContain('no-store');
     expect((await db().query('select version, ultima_senal_at is not null senal from conectores')).rows).toEqual([{ version: '0.20', senal: true }]);
+    // Sin instalador publicado no hay oferta ni descarga.
+    expect(await r.json()).toEqual({ accepted: true });
+    expect((await post('update', {}, acceso)).status).toBe(404);
   });
 
   it('telemetría v2: guarda, reconoce repetidos, separa conflictos y simuladores', async () => {
