@@ -1,10 +1,13 @@
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
 import type { MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
+import { claves } from '../Incidencias/claves';
 
 export type LineaDelLibro = Readonly<{ cuenta: string; centavos: number }>;
 
 export type MovimientoDelLibro = Readonly<{
   tipo: 'trade' | 'sin_cobertura' | 'conflicto' | 'props_sin_broker' | 'deposito' | 'retiro' | 'trade_no_informado';
+  /** Clave de lo que originó el movimiento: las decisiones del trader lo encuentran por acá. */
+  clave: string;
   /** Hora del broker en que el movimiento afecta el saldo. */
   fecha: string;
   cuentaBroker: string | null;
@@ -42,6 +45,7 @@ export function armarLibro(
   const sinSaldo: Omit<MovimientoDelLibro, 'saldoDespuesCentavos'>[] = [
     ...coberturas.map((c) => ({
       tipo: TIPO_DE_COBERTURA[c.estado],
+      clave: claves.cobertura(c),
       fecha: [c.broker, ...c.copiador].map((t) => t.planoAt ?? t.ultimoEventoAt).sort().at(-1)!,
       cuentaBroker: c.broker.accountName,
       resultadoCentavos: c.resultadoBrokerEnCentavos,
@@ -49,14 +53,15 @@ export function armarLibro(
     })),
     ...propsSinBroker.map((grupo) => ({
       tipo: 'props_sin_broker' as const,
+      clave: claves.props(grupo),
       fecha: grupo.map((t) => t.planoAt ?? t.ultimoEventoAt).sort().at(-1)!,
       cuentaBroker: null,
       resultadoCentavos: 0,
       lineas: [...new Set(grupo.map((t) => t.accountName))].sort().map((cuenta) => ({ cuenta, centavos: 0 })),
     })),
     ...dinero.flatMap((m) => [
-      ...(m.tradeNoInformadoCentavos ? [{ tipo: 'trade_no_informado' as const, fecha: m.hasta, cuentaBroker: m.cuenta, resultadoCentavos: m.tradeNoInformadoCentavos, lineas: [] }] : []),
-      ...(m.efectivoCentavos ? [{ tipo: m.efectivoCentavos > 0 ? 'deposito' as const : 'retiro' as const, fecha: m.hasta, cuentaBroker: m.cuenta, resultadoCentavos: m.efectivoCentavos, lineas: [] }] : []),
+      ...(m.tradeNoInformadoCentavos ? [{ tipo: 'trade_no_informado' as const, clave: `${claves.dinero(m)}:trade`, fecha: m.hasta, cuentaBroker: m.cuenta, resultadoCentavos: m.tradeNoInformadoCentavos, lineas: [] }] : []),
+      ...(m.efectivoCentavos ? [{ tipo: m.efectivoCentavos > 0 ? 'deposito' as const : 'retiro' as const, clave: claves.dinero(m), fecha: m.hasta, cuentaBroker: m.cuenta, resultadoCentavos: m.efectivoCentavos, lineas: [] }] : []),
     ]),
   ].sort((a, b) => a.fecha.localeCompare(b.fecha));
 

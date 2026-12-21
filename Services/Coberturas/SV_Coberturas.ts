@@ -5,8 +5,10 @@ import type { FilaTelemetria } from '../../Domain/Trades/estado-en-vivo';
 import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Trades/SV_Trades';
 
-/** Rol de una cuenta según su nombre. shortcut: un nombre solo numérico se toma como broker hasta que exista la confirmación del trader (T9). */
-function rolDeCuenta(accountName: string, connectionName: string): TradeClasificado['rol'] | null {
+/** Rol de una cuenta: el que confirmó el trader o, si no, el que dice su nombre (un nombre solo numérico se toma como broker hasta que lo confirme). */
+function rolDeCuenta(accountName: string, connectionName: string, confirmados: ReadonlyMap<string, 'broker' | 'prop'>): TradeClasificado['rol'] | null {
+  const confirmado = confirmados.get(accountName);
+  if (confirmado) return confirmado;
   const tipo = clasificarCuenta(
     { accountName, connectionName, connectionStatus: '', providerName: '', cashValue: null, netLiquidation: null, totalCashBalance: null, realizedProfitLoss: null, unrealizedProfitLoss: null },
     new Date(0).toISOString()
@@ -15,12 +17,12 @@ function rolDeCuenta(accountName: string, connectionName: string): TradeClasific
 }
 
 /** Trades del titular (de todas sus PCs) emparejados en coberturas: broker + props. */
-export function armarCoberturas(filas: readonly (FilaTelemetria & { conector_id?: string })[], ahora = new Date()) {
+export function armarCoberturas(filas: readonly (FilaTelemetria & { conector_id?: string })[], ahora = new Date(), confirmados: ReadonlyMap<string, 'broker' | 'prop'> = new Map()) {
   const pcsDeCuenta = new Map<string, Set<string>>();
   for (const fila of filas) if (fila.conector_id) (pcsDeCuenta.get(fila.account_name) ?? pcsDeCuenta.set(fila.account_name, new Set()).get(fila.account_name)!).add(fila.conector_id);
 
   const clasificados: TradeClasificado[] = armarTrades(filas, ahora).flatMap((trade) => {
-    const rol = rolDeCuenta(trade.accountName, trade.connectionName);
+    const rol = rolDeCuenta(trade.accountName, trade.connectionName, confirmados);
     return rol ? [{ ...trade, rol, cuentaId: trade.accountName, pcs: [...(pcsDeCuenta.get(trade.accountName) ?? [])] }] : [];
   });
   const coberturas = emparejarBrokerYProps(clasificados);

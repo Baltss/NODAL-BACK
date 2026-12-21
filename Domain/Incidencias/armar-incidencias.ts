@@ -2,6 +2,7 @@ import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+import { claves } from './claves';
 
 /** Cada salida lleva a una acción del trader en la app (o se resuelve sola al vencer el plazo). */
 export type Solucion =
@@ -21,7 +22,8 @@ export type Incidencia = Readonly<{
   /** Si vence sin decisión, se resuelve sola de la forma que dice `alVencer`. */
   venceAt: string | null;
   alVencer: string | null;
-  estado: 'abierta' | 'resuelta_sola';
+  /** resuelta: por una decisión del trader; resuelta_sola: venció el plazo. */
+  estado: 'abierta' | 'resuelta_sola' | 'resuelta';
 }>;
 
 const HORA = 3_600_000;
@@ -51,7 +53,7 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
     lista.push({ venceAt: null, alVencer: null, ...i });
 
   for (const c of datos.coberturas) {
-    const clave = `cobertura:${c.broker.accountName}@${c.broker.abiertoAt}`;
+    const clave = claves.cobertura(c);
     if (c.estado === 'conflict')
       agregar({ codigo: 'cobertura_ambigua', clave, fecha: cierre(c.broker), cuenta: c.broker.accountName,
         mensaje: 'Las cuentas prop encajan con más de un trade del broker al mismo tiempo.', soluciones: ['elegir_trade_del_broker'] });
@@ -62,35 +64,35 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
   }
   for (const grupo of datos.propsSinBroker) {
     const primero = grupo[0];
-    agregar({ codigo: 'props_sin_broker', clave: `props:${primero.accountName}@${primero.abiertoAt}`, fecha: cierre(primero), cuenta: null,
+    agregar({ codigo: 'props_sin_broker', clave: claves.props(grupo), fecha: cierre(primero), cuenta: null,
       mensaje: `${grupo.length} cuenta(s) prop operaron sin un trade del broker.`,
       soluciones: ['asignar_trade_del_broker', 'confirmar_props_sin_broker'], venceAt: mas(cierre(primero), 24 * HORA), alVencer: 'Queda como día operado sin broker (resultado 0).' });
   }
   for (const m of datos.dinero.filter((m) => m.efectivoCentavos !== 0)) {
     const deposito = m.efectivoCentavos > 0;
-    agregar({ codigo: deposito ? 'deposito' : 'retiro', clave: `dinero:${m.cuenta}@${m.hasta}`, fecha: m.hasta, cuenta: m.cuenta,
+    agregar({ codigo: deposito ? 'deposito' : 'retiro', clave: claves.dinero(m), fecha: m.hasta, cuenta: m.cuenta,
       mensaje: `${deposito ? 'Entraron' : 'Salieron'} ${pesos(Math.abs(m.efectivoCentavos))} del broker sin un trade que lo explique.`,
       soluciones: ['confirmar_movimiento', 'es_un_trade_no_informado'] });
   }
   for (const p of datos.payouts)
-    agregar({ codigo: p.cumpleRegla ? 'payout' : 'bajada_sin_explicar', clave: `payout:${p.cuenta}@${p.at}`, fecha: p.at, cuenta: p.cuenta,
+    agregar({ codigo: p.cumpleRegla ? 'payout' : 'bajada_sin_explicar', clave: claves.payout(p), fecha: p.at, cuenta: p.cuenta,
       mensaje: p.cumpleRegla
         ? `Payout de ${pesos(p.montoCentavos)} detectado (${p.diasGanadores} días ganadores).`
         : `El saldo bajó ${pesos(p.montoCentavos)} sin trades, pero hubo ${p.diasGanadores} días ganadores (hacen falta 5).`,
       soluciones: ['confirmar_payout', 'no_es_payout'] });
   for (const t of datos.abiertos.filter((t) => ahora.getTime() - Date.parse(t.ultimoEventoAt) > HORA))
-    agregar({ codigo: 'trade_abierto', clave: `abierto:${t.accountName}@${t.abiertoAt}`, fecha: t.ultimoEventoAt, cuenta: t.accountName,
+    agregar({ codigo: 'trade_abierto', clave: claves.abierto(t), fecha: t.ultimoEventoAt, cuenta: t.accountName,
       mensaje: 'El trade sigue abierto hace más de una hora sin novedades de Ninja.', soluciones: ['cerrar_trade'] });
   for (const v of datos.cuentas) {
     if (v.estado === 'desaparecida' && v.alcanzoObjetivo && v.programa.fase === 'Evaluation')
-      agregar({ codigo: 'pase_sin_funded', clave: `pase:${v.cuenta}`, fecha: v.ultimaVezAt, cuenta: v.cuenta,
+      agregar({ codigo: 'pase_sin_funded', clave: claves.pase(v.cuenta), fecha: v.ultimaVezAt, cuenta: v.cuenta,
         mensaje: 'La evaluación llegó al objetivo y desapareció, pero no apareció su cuenta funded.', soluciones: ['indicar_cuenta_funded'] });
     if (v.sinReglaDePiso)
-      agregar({ codigo: 'sin_regla_de_piso', clave: `piso:${v.cuenta}`, fecha: v.primeraVezAt, cuenta: v.cuenta,
+      agregar({ codigo: 'sin_regla_de_piso', clave: claves.piso(v.cuenta), fecha: v.primeraVezAt, cuenta: v.cuenta,
         mensaje: 'No hay regla de piso para este programa: las quemas no se detectan solas.', soluciones: ['cargar_regla_del_programa'] });
   }
   for (const cuenta of datos.cuentasNumericas)
-    agregar({ codigo: 'cuenta_numerica', clave: `numerica:${cuenta}`, fecha: '', cuenta,
+    agregar({ codigo: 'cuenta_numerica', clave: claves.numerica(cuenta), fecha: '', cuenta,
       mensaje: 'Cuenta con nombre solo numérico: se toma como broker hasta que confirmes si es broker o prop.', soluciones: ['confirmar_tipo_de_cuenta'] });
 
   return lista
