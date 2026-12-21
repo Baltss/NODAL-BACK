@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Incidencia } from '../Incidencias/armar-incidencias';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
-import { aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, resolverIncidencias, tiposConfirmados, validarDecision, type Decision } from './aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, resolverIncidencias, tiposConfirmados, validarDecision, type Decision } from './aplicar-decisiones';
 
 const mov = (m: Partial<MovimientoDelLibro> & Pick<MovimientoDelLibro, 'tipo' | 'clave'>): MovimientoDelLibro =>
   ({ fecha: '2026-12-09T18:10:24Z', cuentaBroker: '2215640', resultadoCentavos: 0, lineas: [], saldoDespuesCentavos: 0, ...m });
@@ -58,5 +58,17 @@ describe('decisiones sobre cuentas', () => {
 
   it('una cuenta numérica confirmada como prop (FTMO de Lorena) deja de tomarse como broker', () => {
     expect(tiposConfirmados([decision('numerica:2423255', 'confirmar_tipo_de_cuenta', { tipo: 'prop' })]).get('2423255')).toBe('prop');
+  });
+});
+
+describe('aplicarDecisionesALosPayouts', () => {
+  const pago = (cuenta: string, cumpleRegla: boolean) => ({ cuenta, at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla });
+  it('confirmar marca el payout aunque no cumpla la regla; "no es payout" lo saca; sin decisión queda pendiente', () => {
+    const decisiones = [
+      { clave: 'payout:A@2026-12-09T13:00:00Z', solucion: 'confirmar_payout' as const, datos: {}, motivo: '' },
+      { clave: 'payout:B@2026-12-09T13:00:00Z', solucion: 'no_es_payout' as const, datos: {}, motivo: '' },
+    ];
+    expect(aplicarDecisionesALosPayouts([pago('A', false), pago('B', true), pago('C', true)], decisiones)
+      .map((p) => [p.cuenta, p.confirmado])).toEqual([['A', true], ['C', false]]);
   });
 });

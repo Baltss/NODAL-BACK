@@ -10,7 +10,7 @@ import { estadoDelTitular } from '../Services/Titular/SV_Titular';
 import { cuentasDeUsuario } from '../Services/Cuentas/SV_Cuentas';
 
 const { values } = parseArgs({
-  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' }, cuentas: { type: 'boolean' }, incidencias: { type: 'boolean' } }
+  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' }, cuentas: { type: 'boolean' }, incidencias: { type: 'boolean' }, periodo: { type: 'string' } }
 });
 if (!values.email || !values.desde) throw new Error('Uso: --email a@x.com --desde AAAA-MM-DD [--hasta AAAA-MM-DD] [--resumen]');
 
@@ -25,7 +25,14 @@ try {
   // Huella de los valores de todos los trades (no de los nombres de campo): un refactor no debe cambiarla.
   const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
-  if (values.incidencias) {
+  if (values.periodo) {
+    const r = (await estadoDelTitular(db(), rows[0].id, values.desde)).resumen(values.periodo);
+    const pesos = (c: number) => (c / 100).toFixed(2);
+    const cuadra = r.saldoInicialBrokerCentavos + r.resultadoTradesCentavos + r.depositosCentavos + r.retirosCentavos === r.saldoFinalBrokerCentavos;
+    console.log(`PERIODO ${r.periodo} | broker inicial ${pesos(r.saldoInicialBrokerCentavos)} + trades ${pesos(r.resultadoTradesCentavos)} + depósitos ${pesos(r.depositosCentavos)} ` +
+      `+ retiros ${pesos(r.retirosCentavos)} = final ${pesos(r.saldoFinalBrokerCentavos)} (${cuadra ? 'CUADRA' : 'NO CUADRA'}) | payouts confirmados ${r.payoutsConfirmados} ` +
+      `(${pesos(r.payoutsConfirmadosCentavos)}), pendientes ${r.payoutsPendientes} | compradas ${r.cuentasCompradas}, quemadas ${r.cuentasQuemadas}, pases a funded ${r.pasesAFunded}`);
+  } else if (values.incidencias) {
     const { incidencias, payouts } = await estadoDelTitular(db(), rows[0].id, values.desde);
     for (const i of incidencias.filter((i) => i.estado === 'abierta' && !['sin_cobertura', 'props_sin_broker', 'cuenta_numerica'].includes(i.codigo)))
       console.log(['INCIDENCIA', i.codigo, i.fecha ? hora(i.fecha) : '-', i.cuenta ?? '-', i.mensaje].join(' | '));

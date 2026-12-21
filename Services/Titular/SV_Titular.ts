@@ -1,9 +1,11 @@
 import type pg from 'pg';
-import { aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { detectarMovimientosDeDinero } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
 import { armarIncidencias } from '../../Domain/Incidencias/armar-incidencias';
 import { armarLibro } from '../../Domain/Libro/armar-libro';
 import { detectarPayouts } from '../../Domain/Payouts/detectar-payouts';
+import { periodoDe } from '../../Domain/Periodos/periodo';
+import { resumirPeriodo } from '../../Domain/Periodos/resumir-periodo';
 import type { FilaTelemetria } from '../../Domain/Trades/estado-en-vivo';
 import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { vistasDeCuentas } from '../../Models/Ninja/MD_TB_NinjaInventarios';
@@ -15,7 +17,7 @@ type Vista = { cuenta: string; conexion: string; at: string; saldo: number | nul
 
 /**
  * Todo lo que el sistema sabe de un titular, calculado desde los datos crudos de Ninja:
- * trades, coberturas, libro, movimientos de dinero, cuentas prop, payouts e incidencias.
+ * trades, coberturas, libro, movimientos de dinero, cuentas prop, payouts, incidencias y el resumen del período.
  * Nada de esto se guarda: se recalcula siempre con las mismas reglas.
  */
 export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conector_id?: string })[], vistas: readonly Vista[], decisiones: readonly Decision[] = [], ahora = new Date()) {
@@ -26,9 +28,10 @@ export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conect
   const cuentas = aplicarDecisionesALasCuentas(armarCuentasDelTitular(trades, vistas), decisiones);
   const payouts = cuentas.filter((c) => c.programa.fase === 'Funded')
     .flatMap((c) => detectarPayouts(c.cuenta, c.primeraVezAt, trades, filas));
+  const libro = aplicarDecisionesAlLibro(armarLibro(coberturas, propsSinBroker, dinero), decisiones);
   return {
-    trades, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker,
-    libro: aplicarDecisionesAlLibro(armarLibro(coberturas, propsSinBroker, dinero), decisiones),
+    trades, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro,
+    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, libro, cuentas, aplicarDecisionesALosPayouts(payouts, decisiones)),
     incidencias: resolverIncidencias(armarIncidencias({ coberturas, propsSinBroker, dinero, cuentas, payouts, abiertos,
       cuentasNumericas: cuentasBroker.filter((c) => !confirmados.has(c)) }, ahora), decisiones),
   };

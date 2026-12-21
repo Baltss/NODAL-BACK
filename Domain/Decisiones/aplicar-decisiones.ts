@@ -1,6 +1,8 @@
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
 import type { LineaDelLibro, MovimientoDelLibro } from '../Libro/armar-libro';
+import { claves } from '../Incidencias/claves';
+import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
 
 /** Lo que el trader resolvió a mano. `clave` apunta a la incidencia (y al movimiento del libro). */
 export type Decision = Readonly<{
@@ -85,4 +87,11 @@ export function aplicarDecisionesALasCuentas(vidas: readonly VidaDeCuenta[], dec
 export function tiposConfirmados(decisiones: readonly Decision[]): ReadonlyMap<string, 'broker' | 'prop'> {
   return new Map(decisiones.filter((d) => d.solucion === 'confirmar_tipo_de_cuenta' && d.datos.tipo)
     .map((d) => [d.clave.replace(/^numerica:/, ''), d.datos.tipo!]));
+}
+
+/** Payouts con la decisión del trader: "no es payout" lo saca; "confirmar" lo marca, cumpla o no la regla. */
+export function aplicarDecisionesALosPayouts(payouts: readonly PropuestaDePayout[], decisiones: readonly Decision[]) {
+  const solucion = new Map(decisiones.map((d) => [d.clave, d.solucion]));
+  return payouts.filter((p) => solucion.get(claves.payout(p)) !== 'no_es_payout')
+    .map((p) => ({ ...p, confirmado: solucion.get(claves.payout(p)) === 'confirmar_payout' }));
 }
