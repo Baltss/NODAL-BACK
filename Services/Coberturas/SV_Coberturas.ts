@@ -28,7 +28,8 @@ export function armarCoberturas(filas: readonly (FilaTelemetria & { conector_id?
   return {
     coberturas,
     propsSinBroker: buscarPropsSinBroker(clasificados.filter((t) => t.rol === 'prop' && !emparejadas.has(`${t.accountName}@${t.abiertoAt}`))),
-    abiertos: clasificados.filter((t) => t.estado !== 'closed')
+    abiertos: clasificados.filter((t) => t.estado !== 'closed'),
+    trades: clasificados
   };
 }
 

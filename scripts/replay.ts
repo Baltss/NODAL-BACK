@@ -6,9 +6,10 @@ import { db } from '../DataBase/db';
 import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Services/Trades/SV_Trades';
 import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
+import { armarLibroDelTitular } from '../Services/Libro/SV_Libro';
 
 const { values } = parseArgs({
-  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' } }
+  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' } }
 });
 if (!values.email || !values.desde) throw new Error('Uso: --email a@x.com --desde AAAA-MM-DD [--hasta AAAA-MM-DD] [--resumen]');
 
@@ -23,7 +24,22 @@ try {
   // Huella de los valores de todos los trades (no de los nombres de campo): un refactor no debe cambiarla.
   const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
-  if (values.coberturas) {
+  if (values.libro) {
+    const { libro, cuentasBroker } = armarLibroDelTitular(eventos);
+    const pesos = (c: number) => (c / 100).toFixed(2);
+    for (const m of libro.filter((m) => m.tipo !== 'trade' && m.tipo !== 'props_sin_broker'))
+      console.log(['LIBRO', hora(m.fecha), m.tipo, m.cuentaBroker ?? '-', pesos(m.resultadoCentavos), `saldo ${pesos(m.saldoDespuesCentavos)}`].join(' | '));
+    // Control: el saldo final del libro tiene que ser el saldo real del broker (última lectura plana de cada cuenta).
+    const real = cuentasBroker.reduce((total, cuenta) => {
+      const ultima = eventos.filter((e) => e.account_name === cuenta && e.event_type === 'balance' && e.payload.unrealizedProfitLoss === 0
+        && typeof e.payload.netLiquidation === 'number' && e.payload.netLiquidation > 0).at(-1);
+      return total + Math.round(Number(ultima?.payload.cashValue ?? 0) * 100);
+    }, 0);
+    const final = libro.at(-1)?.saldoDespuesCentavos ?? 0;
+    const cuenta = (tipo: string) => libro.filter((m) => m.tipo === tipo).length;
+    console.log(`libro: ${libro.length} movimientos (${cuenta('trade')} trades, ${cuenta('sin_cobertura')} sin cobertura, ${cuenta('props_sin_broker')} props sin broker, ` +
+      `${cuenta('deposito')} depósitos, ${cuenta('retiro')} retiros, ${cuenta('trade_no_informado')} no informados); saldo libro ${pesos(final)} vs real ${pesos(real)}: ${final === real ? 'CUADRA' : 'NO CUADRA'}`);
+  } else if (values.coberturas) {
     const { coberturas, propsSinBroker, abiertos } = armarCoberturas(eventos);
     const cortas = (cuentas: readonly { accountName: string }[]) => cuentas.map((c) => c.accountName.slice(-3)).join(',');
     for (const c of coberturas.filter((c) => !values.hasta || c.broker.abiertoAt < values.hasta))

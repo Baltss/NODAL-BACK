@@ -1,0 +1,71 @@
+import type { FilaTelemetria } from '../Trades/estado-en-vivo';
+import type { Trade } from '../Trades/armar-trades';
+import { diaDeTrading } from './dia-de-trading';
+
+export type MovimientoDeDinero = Readonly<{
+  cuenta: string;
+  /** Desde el cierre del trade anterior (o la primera lectura) hasta la apertura del siguiente. */
+  desde: string;
+  hasta: string;
+  /** Lo que se movió el efectivo sin que lo explique un trade. Positivo = entró plata. */
+  efectivoCentavos: number;
+  /** Parte del movimiento que explica el P&L realizado de Ninja: un trade que Ninja no informó. */
+  tradeNoInformadoCentavos: number;
+  tipo: 'deposito' | 'retiro' | 'trade_no_informado' | 'mixto';
+}>;
+
+const centavos = (valor: number) => Math.round(valor * 100);
+const numero = (valor: unknown) => (typeof valor === 'number' && Number.isFinite(valor) ? valor : null);
+
+/** Lecturas confiables con el broker plano: efectivo real, sin posición abierta, Net Liquidation informado. */
+function lecturasPlanas(filas: readonly FilaTelemetria[]) {
+  return filas
+    .filter((f) => f.event_type === 'balance')
+    .map((f) => ({ at: f.occurred_at, cash: numero(f.payload.cashValue), netLiq: numero(f.payload.netLiquidation),
+      realizado: numero(f.payload.realizedProfitLoss), noRealizado: numero(f.payload.unrealizedProfitLoss) }))
+    .filter((l) => l.cash !== null && l.netLiq !== null && l.netLiq > 0 && l.noRealizado === 0 && Math.abs(l.cash - l.netLiq) < 0.005)
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** Clasifica una diferencia de efectivo según cuánto explica el P&L realizado. */
+function clasificar(efectivo: number, realizado: number): MovimientoDeDinero['tipo'] {
+  if (efectivo !== 0 && realizado === efectivo) return 'trade_no_informado';
+  if (realizado !== 0) return 'mixto';
+  return efectivo > 0 ? 'deposito' : 'retiro';
+}
+
+/**
+ * Entre un trade y el siguiente de la misma cuenta broker el saldo no debería moverse.
+ * Si se mueve: lo que explica el P&L realizado (sumado dentro de cada día de trading,
+ * porque Ninja lo reinicia a las 17:00 NY) es un trade no informado; el resto es plata
+ * que entró o salió.
+ */
+export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Trade[], filas: readonly FilaTelemetria[]): MovimientoDeDinero[] {
+  const lecturas = lecturasPlanas(filas.filter((f) => f.account_name === cuenta));
+  const cerrados = trades.filter((t) => t.accountName === cuenta && t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
+    .sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
+  const tramos: { desde: string; hasta: string; inicio: number; fin: number }[] = [];
+  for (const [i, trade] of cerrados.entries()) {
+    const anterior = cerrados[i - 1];
+    if (anterior) tramos.push({ desde: anterior.planoAt ?? anterior.ultimoEventoAt, hasta: trade.abiertoAt, inicio: anterior.saldoFinal!, fin: trade.saldoInicial! });
+  }
+  const ultimo = cerrados.at(-1);
+  const ultimaLectura = lecturas.at(-1);
+  if (ultimo && ultimaLectura && ultimaLectura.at > (ultimo.asentadoAt ?? ultimo.ultimoEventoAt))
+    tramos.push({ desde: ultimo.planoAt ?? ultimo.ultimoEventoAt, hasta: ultimaLectura.at, inicio: ultimo.saldoFinal!, fin: ultimaLectura.cash! });
+
+  return tramos.flatMap((tramo) => {
+    const efectivo = centavos(tramo.fin) - centavos(tramo.inicio);
+    if (efectivo === 0) return [];
+    const enTramo = lecturas.filter((l) => l.at >= tramo.desde && l.at <= tramo.hasta);
+    let realizado = 0;
+    for (let i = 1; i < enTramo.length; i += 1) {
+      const [a, b] = [enTramo[i - 1], enTramo[i]];
+      if (a.realizado === null || b.realizado === null) continue;
+      // Ninja reinicia el realizado al empezar el día: lo de antes del corte no se puede restar.
+      realizado += diaDeTrading(a.at) === diaDeTrading(b.at) ? centavos(b.realizado) - centavos(a.realizado) : centavos(b.realizado);
+    }
+    return [{ cuenta, desde: tramo.desde, hasta: tramo.hasta, efectivoCentavos: efectivo - realizado,
+      tradeNoInformadoCentavos: realizado, tipo: clasificar(efectivo, realizado) }];
+  });
+}
