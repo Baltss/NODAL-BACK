@@ -25,3 +25,16 @@ export async function insertarInventarios(cliente: pg.Pool | pg.PoolClient, inve
   );
   return rowCount ?? 0;
 }
+
+/** Cada cuenta que mostró el inventario de las PCs de un usuario, con su saldo, desde una fecha. */
+export async function vistasDeCuentas(cliente: pg.Pool | pg.PoolClient, usuarioId: string, desde: string) {
+  const { rows } = await cliente.query<{ cuenta: string; conexion: string; at: string; saldo: number | null }>(
+    `select c ->> 'accountName' cuenta, c ->> 'connectionName' conexion,
+            to_char(i.observado_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') at, (c ->> 'cashValue')::float8 saldo
+       from ninja_inventarios i join conectores pc on pc.id = i.conector_id, jsonb_array_elements(i.cuentas) c
+      where pc.usuario_id = $1 and i.observado_at >= $2
+      order by i.observado_at`,
+    [usuarioId, desde]
+  );
+  return rows;
+}

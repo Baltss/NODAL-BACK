@@ -33,6 +33,7 @@ const REGLAS_CUENTAS_PROP: readonly ReglaCuentaProp[] = [
   { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LFF\d+$/, fase: "Funded", producto: "Flex" },
   { tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", patron: /^LFL\d+$/, fase: "Live", producto: "Flex" },
   { tamanoEnCentavos: 5_000_000, empresa: "My Funded Futures", codigoEmpresa: "MFF", patron: /^MFFUEVRPD[A-Z0-9]+$/, fase: "Evaluation", producto: "Rapid EOD" },
+  { tamanoEnCentavos: 5_000_000, empresa: "My Funded Futures", codigoEmpresa: "MFF", patron: /^MFFUEVREOD\d+$/, fase: "Evaluation", producto: "Rapid EOD" },
   { tamanoEnCentavos: 5_000_000, empresa: "My Funded Futures", codigoEmpresa: "MFF", patron: /^MFFUSFREOD[A-Z0-9]+$/, fase: "Funded", producto: "Rapid EOD" },
   { tamanoEnCentavos: 5_000_000, empresa: "Topstep", codigoEmpresa: "TOPSTEP", patron: /^50KTC-V2-[A-Z0-9-]+$/, fase: "Evaluation", producto: "Trading Combine" },
   { tamanoEnCentavos: 5_000_000, empresa: "Topstep", codigoEmpresa: "TOPSTEP", patron: /^EXPRESS-V2-CT-[A-Z0-9-]+$/, fase: "Funded", producto: "Express" },

@@ -83,4 +83,8 @@ describe("classifyNinjaAccount", () => {
     });
     expect(tieneReglaDeRiesgoAprobada(detected)).toBe(true);
   });
+
+  it("las evaluaciones MFF con prefijo MFFUEVREOD (cuentas de Lorena) son prop", () => {
+    expect(clasificarCuenta(cuenta("MFFUEVREOD781466001", "MFFU"), "2026-12-01T12:00:00Z")).toMatchObject({ type: "prop", codigoEmpresa: "MFF", fase: "Evaluation", producto: "Rapid EOD" });
+  });
 });

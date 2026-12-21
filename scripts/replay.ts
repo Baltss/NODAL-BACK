@@ -7,9 +7,10 @@ import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Services/Trades/SV_Trades';
 import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
 import { armarLibroDelTitular } from '../Services/Libro/SV_Libro';
+import { cuentasDeUsuario } from '../Services/Cuentas/SV_Cuentas';
 
 const { values } = parseArgs({
-  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' } }
+  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' }, cuentas: { type: 'boolean' } }
 });
 if (!values.email || !values.desde) throw new Error('Uso: --email a@x.com --desde AAAA-MM-DD [--hasta AAAA-MM-DD] [--resumen]');
 
@@ -24,7 +25,14 @@ try {
   // Huella de los valores de todos los trades (no de los nombres de campo): un refactor no debe cambiarla.
   const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
-  if (values.libro) {
+  if (values.cuentas) {
+    const vidas = await cuentasDeUsuario(db(), rows[0].id, values.desde, armarTrades(eventos));
+    for (const v of vidas.filter((v) => v.estado !== 'viva' || v.vieneDe || v.sinReglaDePiso))
+      console.log(['CUENTA', v.cuenta, v.programa.fase, v.estado, `compra ${hora(v.primeraVezAt)}`, v.quemadaAt ? `quemada ${hora(v.quemadaAt)}` : '',
+        v.pasoA ? `pasó a ${v.pasoA}` : '', v.vieneDe ? `viene de ${v.vieneDe}` : '', v.sinReglaDePiso ? 'SIN REGLA DE PISO' : ''].join(' | '));
+    const cuenta = (e: string) => vidas.filter((v) => v.estado === e).length;
+    console.log(`cuentas: ${vidas.length} (${cuenta('viva')} vivas, ${cuenta('quemada')} quemadas, ${cuenta('paso_a_funded')} pasaron a funded, ${cuenta('desaparecida')} desaparecidas)`);
+  } else if (values.libro) {
     const { libro, cuentasBroker } = armarLibroDelTitular(eventos);
     const pesos = (c: number) => (c / 100).toFixed(2);
     for (const m of libro.filter((m) => m.tipo !== 'trade' && m.tipo !== 'props_sin_broker'))
