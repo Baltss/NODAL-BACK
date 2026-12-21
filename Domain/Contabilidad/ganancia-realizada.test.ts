@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
+import type { MovimientoDelLibro } from '../Libro/armar-libro';
+import { calcularComisionDeMesa, calcularGananciaRealizada } from './ganancia-realizada';
+
+const PARTIDA = { at: '2026-12-01T12:00:00Z', arrastreHeredadoCentavos: 0 };
+const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}) =>
+  ({ cuenta, primeraVezAt: '2026-12-02T12:00:00Z', ultimaVezAt: '2026-12-20T12:00:00Z', estado: 'viva', quemadaAt: null, vieneDe: null, pasoA: null, ...v }) as unknown as VidaDeCuenta;
+const linea = (fecha: string, cuenta: string, centavos: number) =>
+  ({ fecha, tipo: 'trade', clave: fecha, cuentaBroker: 'B', resultadoCentavos: centavos, lineas: [{ cuenta, centavos }], saldoDespuesCentavos: 0 }) as MovimientoDelLibro;
+const pago = (cuenta: string, at: string, montoCentavos: number, confirmado = true) =>
+  ({ cuenta, at, montoCentavos, diasGanadores: 5, cumpleRegla: true, confirmado });
+const sin = (precios: Record<string, number> = {}) => new Map(Object.entries(precios));
+
+describe('calcularGananciaRealizada', () => {
+  it('un payout realiza solo lo que supera el arrastre de la cadena (precio + broker de la evaluación)', () => {
+    const cuentas = [vida('E', { estado: 'paso_a_funded', pasoA: 'F' }), vida('F', { vieneDe: 'E', primeraVezAt: '2026-12-05T12:00:00Z' })];
+    const libro = [linea('2026-12-03T15:00:00Z', 'E', -50_000), linea('2026-12-08T15:00:00Z', 'F', -40_000)];
+    const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas, libro, payouts: [pago('F', '2026-12-10T13:00:00Z', 200_000)], precios: sin({ E: 13_415 }) });
+    // −134,15 − 500 − 400 + 2.000 = 965,85 realizado; la cadena queda en 0.
+    expect(r.eventos).toEqual([{ fecha: '2026-12-10T13:00:00Z', cadena: 'E', tipo: 'payout', centavos: 96_585 }]);
+    expect(r.cadenas[0]).toMatchObject({ cuentas: ['E', 'F'], acumuladoCentavos: 0, cerrada: false });
+  });
+
+  it('un payout que no cubre el arrastre no realiza nada y lo negativo sigue', () => {
+    const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas: [vida('F')], libro: [linea('2026-12-03T15:00:00Z', 'F', -300_000)],
+      payouts: [pago('F', '2026-12-10T13:00:00Z', 200_000)], precios: sin({ F: 0 }) });
+    expect(r.eventos).toEqual([]);
+    expect(r.cadenas[0].acumuladoCentavos).toBe(-100_000);
+  });
+
+  it('una quema realiza todo lo acumulado; un payout sin confirmar o anterior al punto de partida no cuenta', () => {
+    const cuentas = [vida('E', { estado: 'quemada', quemadaAt: '2026-12-04T16:00:00Z' })];
+    const libro = [linea('2026-11-30T15:00:00Z', 'E', 999_999), linea('2026-12-04T16:00:00Z', 'E', 205_000)];
+    const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas, libro, payouts: [pago('E', '2026-12-03T13:00:00Z', 50_000, false)], precios: sin({ E: 13_415 }) });
+    expect(r.eventos).toEqual([{ fecha: '2026-12-04T16:00:00Z', cadena: 'E', tipo: 'quema', centavos: 191_585 }]);
+    expect(r.cadenas[0]).toMatchObject({ cerrada: true, acumuladoCentavos: 0 });
+  });
+
+  it('una cuenta comprada sin precio cargado queda marcada; una heredada no necesita precio', () => {
+    const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas: [vida('N'), vida('H', { primeraVezAt: '2026-11-20T12:00:00Z' })], libro: [], payouts: [], precios: sin() });
+    expect(r.cadenas.map((c) => [c.cuentas[0], c.heredada, c.sinPrecio])).toEqual([['N', false, true], ['H', true, false]]);
+  });
+
+  it('lo realizado por heredadas recupera primero el arrastre heredado; al cerrarse la última heredada, el resto se pierde', () => {
+    const partida = { at: PARTIDA.at, arrastreHeredadoCentavos: 300_000 };
+    const cuentas = [
+      vida('H1', { primeraVezAt: '2026-11-20T12:00:00Z', estado: 'quemada', quemadaAt: '2026-12-05T16:00:00Z' }),
+      vida('H2', { primeraVezAt: '2026-11-20T12:00:00Z', estado: 'quemada', quemadaAt: '2026-12-09T16:00:00Z' }),
+      vida('N', { estado: 'quemada', quemadaAt: '2026-12-06T16:00:00Z' }),
+    ];
+    const libro = [linea('2026-12-05T16:00:00Z', 'H1', 120_000), linea('2026-12-06T16:00:00Z', 'N', 500_000), linea('2026-12-09T16:00:00Z', 'H2', -10_000)];
+    const r = calcularGananciaRealizada({ partida, cuentas, libro, payouts: [], precios: sin({ N: 0 }) });
+    expect(r.eventos.filter((e) => e.tipo.startsWith('arrastre'))).toEqual([
+      { fecha: '2026-12-05T16:00:00Z', cadena: 'H1', tipo: 'arrastre_recuperado', centavos: -120_000 },
+      { fecha: '2026-12-09T16:00:00Z', cadena: '', tipo: 'arrastre_perdido', centavos: -180_000 },
+    ]);
+    // Lo de una cuenta comprada después (N) no recupera arrastre heredado.
+    expect(r.eventos.reduce((t, e) => t + e.centavos, 0)).toBe(120_000 + 500_000 - 10_000 - 300_000);
+    expect(r.arrastrePendienteCentavos).toBe(0);
+  });
+
+  it('mientras quede una heredada viva, el arrastre no recuperado queda pendiente', () => {
+    const partida = { at: PARTIDA.at, arrastreHeredadoCentavos: 300_000 };
+    const r = calcularGananciaRealizada({ partida, cuentas: [vida('H', { primeraVezAt: '2026-11-20T12:00:00Z' })], libro: [], payouts: [], precios: sin() });
+    expect(r.eventos).toEqual([]);
+    expect(r.arrastrePendienteCentavos).toBe(300_000);
+  });
+});
+
+describe('calcularComisionDeMesa', () => {
+  it('aplica los tramos y topes', () => {
+    expect(calcularComisionDeMesa(-1).centavos).toBe(0);
+    expect(calcularComisionDeMesa(999_999).centavos).toBe(440_000);
+    expect(calcularComisionDeMesa(500_000).centavos).toBe(250_000);
+    expect(calcularComisionDeMesa(1_400_000).centavos).toBe(550_000);
+    expect(calcularComisionDeMesa(2_000_000).centavos).toBe(700_000);
+    expect(calcularComisionDeMesa(4_000_000).centavos).toBe(1_000_000);
+  });
+});

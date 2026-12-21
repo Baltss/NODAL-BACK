@@ -1,6 +1,7 @@
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
 import type { LineaDelLibro, MovimientoDelLibro } from '../Libro/armar-libro';
+import type { PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import { claves } from '../Incidencias/claves';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
 
@@ -17,6 +18,12 @@ export type Decision = Readonly<{
     funded?: string;
     /** confirmar_tipo_de_cuenta */
     tipo?: 'broker' | 'prop';
+    /** cargar_precio */
+    precioCentavos?: number;
+    origenFondos?: 'aporte_trader' | 'saldo_generado';
+    /** confirmar_punto_de_partida: el momento lo pone el servidor, no el cliente. */
+    at?: string;
+    arrastreHeredadoCentavos?: number;
   }>;
   motivo: string;
 }>;
@@ -71,6 +78,11 @@ export function validarDecision(incidencias: readonly Incidencia[], decision: De
   if ((decision.solucion === 'elegir_trade_del_broker' || decision.solucion === 'asignar_trade_del_broker') && !decision.datos.cobertura) return 'Elegí el trade del broker.';
   if (decision.solucion === 'indicar_cuenta_funded' && !decision.datos.funded) return 'Indicá la cuenta funded.';
   if (decision.solucion === 'confirmar_tipo_de_cuenta' && !decision.datos.tipo) return 'Indicá si la cuenta es broker o prop.';
+  const centavos = (v: number | undefined) => Number.isSafeInteger(v) && v! >= 0;
+  if (decision.solucion === 'cargar_precio' && !centavos(decision.datos.precioCentavos)) return 'El precio tiene que ser un importe en centavos, 0 o más.';
+  if (decision.solucion === 'cargar_precio' && !['aporte_trader', 'saldo_generado'].includes(decision.datos.origenFondos ?? '')) return 'Indicá el origen de los fondos.';
+  if (decision.solucion === 'confirmar_punto_de_partida' && !centavos(decision.datos.arrastreHeredadoCentavos)) return 'El arrastre heredado tiene que ser un importe en centavos, 0 o más.';
+  if (decision.solucion === 'confirmar_punto_de_partida' && !decision.datos.at) return 'Falta el momento del punto de partida.';
   return null;
 }
 
@@ -94,4 +106,15 @@ export function aplicarDecisionesALosPayouts(payouts: readonly PropuestaDePayout
   const solucion = new Map(decisiones.map((d) => [d.clave, d.solucion]));
   return payouts.filter((p) => solucion.get(claves.payout(p)) !== 'no_es_payout')
     .map((p) => ({ ...p, confirmado: solucion.get(claves.payout(p)) === 'confirmar_payout' }));
+}
+
+/** El punto de partida del titular, si ya lo hizo. */
+export function puntoDePartida(decisiones: readonly Decision[]): PuntoDePartida | null {
+  const d = decisiones.find((x) => x.solucion === 'confirmar_punto_de_partida');
+  return d ? { at: d.datos.at!, arrastreHeredadoCentavos: d.datos.arrastreHeredadoCentavos! } : null;
+}
+
+/** Precio de compra cargado por cuenta. */
+export function preciosCargados(decisiones: readonly Decision[]): ReadonlyMap<string, number> {
+  return new Map(decisiones.filter((d) => d.solucion === 'cargar_precio').map((d) => [d.clave.replace(/^precio:/, ''), d.datos.precioCentavos!]));
 }

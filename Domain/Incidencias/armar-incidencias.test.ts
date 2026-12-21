@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
 import { armarIncidencias, type DatosDeIncidencias } from './armar-incidencias';
 
-const vacio: DatosDeIncidencias = { coberturas: [], propsSinBroker: [], dinero: [], cuentas: [], payouts: [], abiertos: [], cuentasNumericas: [] };
+const vacio: DatosDeIncidencias = { coberturas: [], propsSinBroker: [], dinero: [], cuentas: [], payouts: [], abiertos: [], cuentasNumericas: [], partidaAt: '2026-12-01T03:00:00Z', cuentasSinPrecio: [] };
 const broker = { accountName: '2234971', abiertoAt: '2026-12-18T15:47:36Z', planoAt: '2026-12-18T15:59:46Z', ultimoEventoAt: '2026-12-18T15:59:46Z' } as TradeClasificado;
 const sinCobertura = { broker, copiador: [], estado: 'unmatched', resultadoBrokerEnCentavos: 69_926, props: [], repartidoEnCentavos: 0, diferenciaRedondeoEnCentavos: 69_926 } as Cobertura;
 
@@ -35,5 +35,16 @@ describe('armarIncidencias', () => {
     const abierto = { ...broker, estado: 'open', ultimoEventoAt: '2026-12-18T15:30:00Z' } as TradeClasificado;
     expect(armarIncidencias({ ...vacio, abiertos: [abierto] }, new Date('2026-12-18T16:00:00Z'))).toEqual([]);
     expect(armarIncidencias({ ...vacio, abiertos: [abierto] }, new Date('2026-12-18T17:00:00Z')).map((i) => i.codigo)).toEqual(['trade_abierto']);
+  });
+
+  it('sin punto de partida solo pide hacerlo: los hechos de Ninja no generan incidencias', () => {
+    const r = armarIncidencias({ ...vacio, partidaAt: null, coberturas: [sinCobertura], cuentasNumericas: ['2234971'] }, new Date('2026-12-18T16:00:00Z'));
+    expect(r.map((i) => i.codigo)).toEqual(['sin_punto_de_partida', 'cuenta_numerica']);
+  });
+
+  it('un hecho anterior al punto de partida se ignora; una cuenta sin precio pide cargarlo', () => {
+    const r = armarIncidencias({ ...vacio, partidaAt: '2026-12-18T16:00:00Z', coberturas: [sinCobertura],
+      cuentasSinPrecio: [{ cuenta: 'LFE1', primeraVezAt: '2026-12-19T10:00:00Z' }] }, new Date('2026-12-19T11:00:00Z'));
+    expect(r).toMatchObject([{ codigo: 'precio_pendiente', clave: 'precio:LFE1', soluciones: ['cargar_precio'] }]);
   });
 });

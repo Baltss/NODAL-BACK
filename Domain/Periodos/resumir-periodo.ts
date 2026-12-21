@@ -1,3 +1,4 @@
+import { calcularComisionDeMesa, type Cadena, type EventoRealizado, type PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
@@ -16,6 +17,19 @@ export type ResumenDelPeriodo = Readonly<{
   cuentasCompradas: number;
   cuentasQuemadas: number;
   pasesAFunded: number;
+  /** Lo realizado en el período: payouts y quemas, menos el arrastre heredado recuperado o perdido. */
+  gananciaRealizadaCentavos: number;
+  arrastreRecuperadoCentavos: number;
+  arrastrePerdidoCentavos: number;
+  /** Arrastre heredado que todavía falta recuperar (a hoy, no al cierre del período). */
+  arrastrePendienteCentavos: number;
+  /** Resultado abierto de las cadenas vivas menos el arrastre pendiente (a hoy). */
+  flotanteCentavos: number;
+  comisionCentavos: number;
+  comisionEtiqueta: string;
+  gananciaTraderCentavos: number;
+  /** Cuentas compradas sin precio cargado: mientras haya, la ganancia está incompleta. */
+  cuentasSinPrecio: number;
 }>;
 
 const TRADES = new Set<MovimientoDelLibro['tipo']>(['trade', 'sin_cobertura', 'conflicto', 'trade_no_informado']);
@@ -24,32 +38,51 @@ const TRADES = new Set<MovimientoDelLibro['tipo']>(['trade', 'sin_cobertura', 'c
  * Resumen de un período del titular. El saldo final es siempre el inicial más los
  * movimientos: si no cuadra con el broker real, la diferencia está en el libro, no acá.
  */
-export function resumirPeriodo(
-  periodo: string,
-  libro: readonly MovimientoDelLibro[],
-  cuentas: readonly VidaDeCuenta[],
-  payouts: readonly (PropuestaDePayout & { confirmado: boolean })[],
-): ResumenDelPeriodo {
+export function resumirPeriodo(periodo: string, datos: Readonly<{
+  libro: readonly MovimientoDelLibro[];
+  cuentas: readonly VidaDeCuenta[];
+  payouts: readonly (PropuestaDePayout & { confirmado: boolean })[];
+  partida?: PuntoDePartida | null;
+  realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
+}>): ResumenDelPeriodo {
+  const { libro, cuentas, payouts, partida, realizado } = datos;
   const enPeriodo = libro.filter((m) => periodoDe(m.fecha) === periodo);
   const anteriores = libro.filter((m) => periodoDe(m.fecha) < periodo);
   const saldoInicial = anteriores.at(-1)?.saldoDespuesCentavos
     ?? (enPeriodo[0] ? enPeriodo[0].saldoDespuesCentavos - enPeriodo[0].resultadoCentavos : 0);
-  const suma = (filtro: (m: MovimientoDelLibro) => boolean) => enPeriodo.filter(filtro).reduce((t, m) => t + m.resultadoCentavos, 0);
+  const suma = <T,>(lista: readonly T[], valor: (x: T) => number) => lista.reduce((t, x) => t + valor(x), 0);
+  const delLibro = (filtro: (m: MovimientoDelLibro) => boolean) => suma(enPeriodo.filter(filtro), (m) => m.resultadoCentavos);
   const delPeriodo = payouts.filter((p) => periodoDe(p.at) === periodo);
   // Confirmado cuenta aunque no cumpla la regla (lo decidió el trader); pendiente solo si la cumple.
   const confirmados = delPeriodo.filter((p) => p.confirmado);
+  const eventos = (realizado?.eventos ?? []).filter((e) => periodoDe(e.fecha) === periodo);
+  const deTipo = (tipo: EventoRealizado['tipo']) => suma(eventos.filter((e) => e.tipo === tipo), (e) => -e.centavos);
+  const ganancia = suma(eventos, (e) => e.centavos);
+  const comision = calcularComisionDeMesa(ganancia);
+  const pendiente = realizado?.arrastrePendienteCentavos ?? 0;
   return {
     periodo,
     saldoInicialBrokerCentavos: saldoInicial,
-    resultadoTradesCentavos: suma((m) => TRADES.has(m.tipo)),
-    depositosCentavos: suma((m) => m.tipo === 'deposito'),
-    retirosCentavos: suma((m) => m.tipo === 'retiro'),
+    resultadoTradesCentavos: delLibro((m) => TRADES.has(m.tipo)),
+    depositosCentavos: delLibro((m) => m.tipo === 'deposito'),
+    retirosCentavos: delLibro((m) => m.tipo === 'retiro'),
     saldoFinalBrokerCentavos: enPeriodo.at(-1)?.saldoDespuesCentavos ?? saldoInicial,
     payoutsConfirmados: confirmados.length,
-    payoutsConfirmadosCentavos: confirmados.reduce((t, p) => t + p.montoCentavos, 0),
+    payoutsConfirmadosCentavos: suma(confirmados, (p) => p.montoCentavos),
     payoutsPendientes: delPeriodo.filter((p) => !p.confirmado && p.cumpleRegla).length,
-    cuentasCompradas: cuentas.filter((c) => c.programa.fase === 'Evaluation' && periodoDe(c.primeraVezAt) === periodo).length,
+    // Las vivas al punto de partida son heredadas, no compras.
+    cuentasCompradas: cuentas.filter((c) => c.programa.fase === 'Evaluation' && periodoDe(c.primeraVezAt) === periodo
+      && (!partida || c.primeraVezAt > partida.at)).length,
     cuentasQuemadas: cuentas.filter((c) => c.quemadaAt && periodoDe(c.quemadaAt) === periodo).length,
     pasesAFunded: cuentas.filter((c) => c.estado === 'paso_a_funded' && periodoDe(c.ultimaVezAt) === periodo).length,
+    gananciaRealizadaCentavos: ganancia,
+    arrastreRecuperadoCentavos: deTipo('arrastre_recuperado'),
+    arrastrePerdidoCentavos: deTipo('arrastre_perdido'),
+    arrastrePendienteCentavos: pendiente,
+    flotanteCentavos: suma((realizado?.cadenas ?? []).filter((c) => !c.cerrada), (c) => c.acumuladoCentavos) - pendiente,
+    comisionCentavos: comision.centavos,
+    comisionEtiqueta: comision.etiqueta,
+    gananciaTraderCentavos: Math.max(ganancia, 0) - comision.centavos,
+    cuentasSinPrecio: (realizado?.cadenas ?? []).filter((c) => c.sinPrecio).length,
   };
 }

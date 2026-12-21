@@ -15,4 +15,6 @@ export const claves = {
   pase: (cuenta: string) => `pase:${cuenta}`,
   piso: (cuenta: string) => `piso:${cuenta}`,
   numerica: (cuenta: string) => `numerica:${cuenta}`,
+  partida: 'punto_de_partida',
+  precio: (cuenta: string) => `precio:${cuenta}`,
 };

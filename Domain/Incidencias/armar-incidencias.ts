@@ -8,11 +8,13 @@ import { claves } from './claves';
 export type Solucion =
   | 'asignar_cuentas_prop' | 'confirmar_sin_cobertura' | 'elegir_trade_del_broker' | 'asignar_trade_del_broker'
   | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'es_un_trade_no_informado' | 'confirmar_payout'
-  | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'cargar_regla_del_programa' | 'confirmar_tipo_de_cuenta';
+  | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'cargar_regla_del_programa' | 'confirmar_tipo_de_cuenta'
+  | 'confirmar_punto_de_partida' | 'cargar_precio';
 
 export type Incidencia = Readonly<{
   codigo: 'cobertura_ambigua' | 'sin_cobertura' | 'props_sin_broker' | 'deposito' | 'retiro' | 'payout'
-    | 'bajada_sin_explicar' | 'trade_abierto' | 'pase_sin_funded' | 'sin_regla_de_piso' | 'cuenta_numerica';
+    | 'bajada_sin_explicar' | 'trade_abierto' | 'pase_sin_funded' | 'sin_regla_de_piso' | 'cuenta_numerica'
+    | 'sin_punto_de_partida' | 'precio_pendiente';
   /** Identifica la incidencia: la decisión del trader la referencia por esta clave. */
   clave: string;
   fecha: string;
@@ -40,7 +42,15 @@ export type DatosDeIncidencias = Readonly<{
   abiertos: readonly TradeClasificado[];
   /** Cuentas de nombre solo numérico que se están tomando como broker sin confirmación. */
   cuentasNumericas: readonly string[];
+  /** null: todavía no hizo el punto de partida (la app no contabiliza nada hasta entonces). */
+  partidaAt: string | null;
+  /** Cuentas compradas después del punto de partida sin precio cargado. */
+  cuentasSinPrecio: readonly Pick<VidaDeCuenta, 'cuenta' | 'primeraVezAt'>[];
 }>;
+
+/** Incidencias que nacen de un hecho de Ninja: antes del punto de partida no existen. */
+const DE_UN_HECHO = new Set<Incidencia['codigo']>(['cobertura_ambigua', 'sin_cobertura', 'props_sin_broker', 'deposito', 'retiro',
+  'payout', 'bajada_sin_explicar', 'trade_abierto', 'pase_sin_funded']);
 
 /**
  * Todo lo que el sistema no puede decidir solo, cada cosa con al menos una salida.
@@ -49,8 +59,16 @@ export type DatosDeIncidencias = Readonly<{
  */
 export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()): Incidencia[] {
   const lista: Omit<Incidencia, 'estado'>[] = [];
-  const agregar = (i: Omit<Incidencia, 'estado' | 'venceAt' | 'alVencer'> & Partial<Pick<Incidencia, 'venceAt' | 'alVencer'>>) =>
-    lista.push({ venceAt: null, alVencer: null, ...i });
+  const agregar = (i: Omit<Incidencia, 'estado' | 'venceAt' | 'alVencer'> & Partial<Pick<Incidencia, 'venceAt' | 'alVencer'>>) => {
+    if (!DE_UN_HECHO.has(i.codigo) || (datos.partidaAt !== null && i.fecha > datos.partidaAt)) lista.push({ venceAt: null, alVencer: null, ...i });
+  };
+
+  if (datos.partidaAt === null)
+    agregar({ codigo: 'sin_punto_de_partida', clave: claves.partida, fecha: '', cuenta: null,
+      mensaje: 'Realizá tu punto de partida: hasta entonces la app no contabiliza ningún trade.', soluciones: ['confirmar_punto_de_partida'] });
+  for (const c of datos.cuentasSinPrecio)
+    agregar({ codigo: 'precio_pendiente', clave: claves.precio(c.cuenta), fecha: c.primeraVezAt, cuenta: c.cuenta,
+      mensaje: 'Cargá el precio de compra de esta cuenta.', soluciones: ['cargar_precio'] });
 
   for (const c of datos.coberturas) {
     const clave = claves.cobertura(c);

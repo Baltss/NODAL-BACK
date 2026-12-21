@@ -1,5 +1,6 @@
 import type pg from 'pg';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { calcularGananciaRealizada } from '../../Domain/Contabilidad/ganancia-realizada';
 import { detectarMovimientosDeDinero } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
 import { armarIncidencias } from '../../Domain/Incidencias/armar-incidencias';
 import { armarLibro } from '../../Domain/Libro/armar-libro';
@@ -28,12 +29,20 @@ export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conect
   const cuentas = aplicarDecisionesALasCuentas(armarCuentasDelTitular(trades, vistas), decisiones);
   const payouts = cuentas.filter((c) => c.programa.fase === 'Funded')
     .flatMap((c) => detectarPayouts(c.cuenta, c.primeraVezAt, trades, filas));
-  const libro = aplicarDecisionesAlLibro(armarLibro(coberturas, propsSinBroker, dinero), decisiones);
+  const partida = puntoDePartida(decisiones);
+  // Antes del punto de partida la app no contabiliza nada de lo que mandan los conectores.
+  const libro = partida ? aplicarDecisionesAlLibro(armarLibro(coberturas, propsSinBroker, dinero), decisiones).filter((m) => m.fecha > partida.at) : [];
+  const payoutsDecididos = aplicarDecisionesALosPayouts(payouts, decisiones);
+  const realizado = partida
+    ? calcularGananciaRealizada({ partida, cuentas, libro, payouts: payoutsDecididos, precios: preciosCargados(decisiones) })
+    : { eventos: [], cadenas: [], arrastrePendienteCentavos: 0 };
+  const sinPrecio = new Set(realizado.cadenas.filter((c) => c.sinPrecio).map((c) => c.cuentas[0]));
   return {
-    trades, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro,
-    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, libro, cuentas, aplicarDecisionesALosPayouts(payouts, decisiones)),
+    trades, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro, partida, realizado,
+    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, { libro, cuentas, payouts: payoutsDecididos, partida, realizado }),
     incidencias: resolverIncidencias(armarIncidencias({ coberturas, propsSinBroker, dinero, cuentas, payouts, abiertos,
-      cuentasNumericas: cuentasBroker.filter((c) => !confirmados.has(c)) }, ahora), decisiones),
+      cuentasNumericas: cuentasBroker.filter((c) => !confirmados.has(c)), partidaAt: partida?.at ?? null,
+      cuentasSinPrecio: cuentas.filter((c) => sinPrecio.has(c.cuenta)) }, ahora), decisiones),
   };
 }
 
