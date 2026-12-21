@@ -12,7 +12,9 @@ function programaDe(cuenta: string, conexion: string): ProgramaDeCuenta | null {
     { accountName: cuenta, connectionName: conexion, connectionStatus: '', providerName: '', cashValue: null, netLiquidation: null, totalCashBalance: null, realizedProfitLoss: null, unrealizedProfitLoss: null },
     new Date(0).toISOString()
   );
-  return c.type === 'prop' && c.codigoEmpresa && c.fase ? { codigoEmpresa: c.codigoEmpresa, producto: c.producto, fase: c.fase } : null;
+  return c.type === 'prop' && c.codigoEmpresa && c.fase
+    ? { codigoEmpresa: c.codigoEmpresa, producto: c.producto, fase: c.fase, tamanoCentavos: c.tamanoEnCentavos }
+    : null;
 }
 
 /** Cuentas prop del titular con su estado (viva, quemada, pasó a funded), desde trades e inventarios. */

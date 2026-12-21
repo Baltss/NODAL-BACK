@@ -4,7 +4,10 @@ import { objetivoDeEvaluacionCentavos, pisoDelDia, tradeQuemoCuenta, type DatosD
 
 export type ObservacionDeInventario = Readonly<{ cuenta: string; at: string; saldo: number | null }>;
 
-export type ProgramaDeCuenta = Omit<DatosDePiso, 'saldoInicialCentavos'>;
+export type ProgramaDeCuenta = Omit<DatosDePiso, 'saldoInicialCentavos'> & Readonly<{
+  /** Saldo con el que la firma entrega la cuenta (sale del programa, por su nombre). null si no se conoce. */
+  tamanoCentavos?: number | null;
+}>;
 
 export type VidaDeCuenta = Readonly<{
   cuenta: string;
@@ -39,7 +42,8 @@ function vidaDe(cuenta: string, programa: ProgramaDeCuenta, trades: readonly Tra
   const ordenados = [...trades].filter((t) => t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
     .sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
   const primeraVista = vistas.find((v) => v.saldo !== null);
-  const saldoInicialCentavos = centavos(primeraVista?.saldo ?? ordenados[0]?.saldoInicial ?? 0);
+  // El saldo inicial es el del programa: una cuenta comprada antes de empezar a observarla ya no muestra el inicial.
+  const saldoInicialCentavos = programa.tamanoCentavos ?? centavos(primeraVista?.saldo ?? ordenados[0]?.saldoInicial ?? 0);
   const datos = { ...programa, saldoInicialCentavos };
   const sinReglaDePiso = pisoDelDia(datos, saldoInicialCentavos) === null;
   const objetivo = objetivoDeEvaluacionCentavos(datos);

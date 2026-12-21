@@ -65,4 +65,11 @@ describe('armarCuentasProp: pase a Funded', () => {
       vista('LFE05098109210055', '2026-12-17T12:00:00Z', 53_200)];
     expect(armarCuentasProp(cuentas, trades, vistas).find((v) => v.cuenta === 'LFE05098109210055')?.estado).toBe('viva');
   });
+
+  it('una cuenta comprada antes de observarla usa el saldo inicial de su programa, no el primero que vio Ninja', () => {
+    const programa = { ...LUCID_FUNDED, tamanoCentavos: 5_000_000 };
+    const vidas = armarCuentasProp(new Map([['LFF05096533610024', programa]]),
+      [trade('LFF05096533610024', '2026-12-03', 51_300, 47_900, 47_850)], [vista('LFF05096533610024', '2026-12-02T12:00:00Z', 51_300)]);
+    expect(vidas[0]).toMatchObject({ saldoInicialCentavos: 5_000_000, sinReglaDePiso: false, estado: 'quemada' });
+  });
 });
