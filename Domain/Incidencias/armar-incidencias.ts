@@ -1,0 +1,99 @@
+import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
+import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
+import type { MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
+import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+
+/** Cada salida lleva a una acción del trader en la app (o se resuelve sola al vencer el plazo). */
+export type Solucion =
+  | 'asignar_cuentas_prop' | 'confirmar_sin_cobertura' | 'elegir_trade_del_broker' | 'asignar_trade_del_broker'
+  | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'es_un_trade_no_informado' | 'confirmar_payout'
+  | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'cargar_regla_del_programa' | 'confirmar_tipo_de_cuenta';
+
+export type Incidencia = Readonly<{
+  codigo: 'cobertura_ambigua' | 'sin_cobertura' | 'props_sin_broker' | 'deposito' | 'retiro' | 'payout'
+    | 'bajada_sin_explicar' | 'trade_abierto' | 'pase_sin_funded' | 'sin_regla_de_piso' | 'cuenta_numerica';
+  /** Identifica la incidencia: la decisión del trader la referencia por esta clave. */
+  clave: string;
+  fecha: string;
+  cuenta: string | null;
+  mensaje: string;
+  soluciones: readonly Solucion[];
+  /** Si vence sin decisión, se resuelve sola de la forma que dice `alVencer`. */
+  venceAt: string | null;
+  alVencer: string | null;
+  estado: 'abierta' | 'resuelta_sola';
+}>;
+
+const HORA = 3_600_000;
+const mas = (iso: string, ms: number) => new Date(Date.parse(iso) + ms).toISOString();
+const pesos = (centavos: number) => (centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const cierre = (t: TradeClasificado) => t.planoAt ?? t.ultimoEventoAt;
+
+export type DatosDeIncidencias = Readonly<{
+  coberturas: readonly Cobertura[];
+  propsSinBroker: readonly (readonly TradeClasificado[])[];
+  dinero: readonly MovimientoDeDinero[];
+  cuentas: readonly VidaDeCuenta[];
+  payouts: readonly PropuestaDePayout[];
+  abiertos: readonly TradeClasificado[];
+  /** Cuentas de nombre solo numérico que se están tomando como broker sin confirmación. */
+  cuentasNumericas: readonly string[];
+}>;
+
+/**
+ * Todo lo que el sistema no puede decidir solo, cada cosa con al menos una salida.
+ * Las incidencias no se guardan: se calculan desde el motor cada vez, y desaparecen
+ * cuando la decisión del trader (o el plazo) las resuelve.
+ */
+export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()): Incidencia[] {
+  const lista: Omit<Incidencia, 'estado'>[] = [];
+  const agregar = (i: Omit<Incidencia, 'estado' | 'venceAt' | 'alVencer'> & Partial<Pick<Incidencia, 'venceAt' | 'alVencer'>>) =>
+    lista.push({ venceAt: null, alVencer: null, ...i });
+
+  for (const c of datos.coberturas) {
+    const clave = `cobertura:${c.broker.accountName}@${c.broker.abiertoAt}`;
+    if (c.estado === 'conflict')
+      agregar({ codigo: 'cobertura_ambigua', clave, fecha: cierre(c.broker), cuenta: c.broker.accountName,
+        mensaje: 'Las cuentas prop encajan con más de un trade del broker al mismo tiempo.', soluciones: ['elegir_trade_del_broker'] });
+    if (c.estado === 'unmatched')
+      agregar({ codigo: 'sin_cobertura', clave, fecha: cierre(c.broker), cuenta: c.broker.accountName,
+        mensaje: `Trade del broker de ${pesos(c.resultadoBrokerEnCentavos)} sin cuentas prop.`,
+        soluciones: ['asignar_cuentas_prop', 'confirmar_sin_cobertura'], venceAt: mas(cierre(c.broker), 24 * HORA), alVencer: 'Queda como trade sin cobertura.' });
+  }
+  for (const grupo of datos.propsSinBroker) {
+    const primero = grupo[0];
+    agregar({ codigo: 'props_sin_broker', clave: `props:${primero.accountName}@${primero.abiertoAt}`, fecha: cierre(primero), cuenta: null,
+      mensaje: `${grupo.length} cuenta(s) prop operaron sin un trade del broker.`,
+      soluciones: ['asignar_trade_del_broker', 'confirmar_props_sin_broker'], venceAt: mas(cierre(primero), 24 * HORA), alVencer: 'Queda como día operado sin broker (resultado 0).' });
+  }
+  for (const m of datos.dinero.filter((m) => m.efectivoCentavos !== 0)) {
+    const deposito = m.efectivoCentavos > 0;
+    agregar({ codigo: deposito ? 'deposito' : 'retiro', clave: `dinero:${m.cuenta}@${m.hasta}`, fecha: m.hasta, cuenta: m.cuenta,
+      mensaje: `${deposito ? 'Entraron' : 'Salieron'} ${pesos(Math.abs(m.efectivoCentavos))} del broker sin un trade que lo explique.`,
+      soluciones: ['confirmar_movimiento', 'es_un_trade_no_informado'] });
+  }
+  for (const p of datos.payouts)
+    agregar({ codigo: p.cumpleRegla ? 'payout' : 'bajada_sin_explicar', clave: `payout:${p.cuenta}@${p.at}`, fecha: p.at, cuenta: p.cuenta,
+      mensaje: p.cumpleRegla
+        ? `Payout de ${pesos(p.montoCentavos)} detectado (${p.diasGanadores} días ganadores).`
+        : `El saldo bajó ${pesos(p.montoCentavos)} sin trades, pero hubo ${p.diasGanadores} días ganadores (hacen falta 5).`,
+      soluciones: ['confirmar_payout', 'no_es_payout'] });
+  for (const t of datos.abiertos.filter((t) => ahora.getTime() - Date.parse(t.ultimoEventoAt) > HORA))
+    agregar({ codigo: 'trade_abierto', clave: `abierto:${t.accountName}@${t.abiertoAt}`, fecha: t.ultimoEventoAt, cuenta: t.accountName,
+      mensaje: 'El trade sigue abierto hace más de una hora sin novedades de Ninja.', soluciones: ['cerrar_trade'] });
+  for (const v of datos.cuentas) {
+    if (v.estado === 'desaparecida' && v.alcanzoObjetivo && v.programa.fase === 'Evaluation')
+      agregar({ codigo: 'pase_sin_funded', clave: `pase:${v.cuenta}`, fecha: v.ultimaVezAt, cuenta: v.cuenta,
+        mensaje: 'La evaluación llegó al objetivo y desapareció, pero no apareció su cuenta funded.', soluciones: ['indicar_cuenta_funded'] });
+    if (v.sinReglaDePiso)
+      agregar({ codigo: 'sin_regla_de_piso', clave: `piso:${v.cuenta}`, fecha: v.primeraVezAt, cuenta: v.cuenta,
+        mensaje: 'No hay regla de piso para este programa: las quemas no se detectan solas.', soluciones: ['cargar_regla_del_programa'] });
+  }
+  for (const cuenta of datos.cuentasNumericas)
+    agregar({ codigo: 'cuenta_numerica', clave: `numerica:${cuenta}`, fecha: '', cuenta,
+      mensaje: 'Cuenta con nombre solo numérico: se toma como broker hasta que confirmes si es broker o prop.', soluciones: ['confirmar_tipo_de_cuenta'] });
+
+  return lista
+    .map((i) => ({ ...i, estado: i.venceAt && i.venceAt <= ahora.toISOString() ? 'resuelta_sola' as const : 'abierta' as const }))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha));
+}

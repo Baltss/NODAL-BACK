@@ -6,11 +6,11 @@ import { db } from '../DataBase/db';
 import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Services/Trades/SV_Trades';
 import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
-import { armarLibroDelTitular } from '../Services/Libro/SV_Libro';
+import { estadoDelTitular } from '../Services/Titular/SV_Titular';
 import { cuentasDeUsuario } from '../Services/Cuentas/SV_Cuentas';
 
 const { values } = parseArgs({
-  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' }, cuentas: { type: 'boolean' } }
+  options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' }, cuentas: { type: 'boolean' }, incidencias: { type: 'boolean' } }
 });
 if (!values.email || !values.desde) throw new Error('Uso: --email a@x.com --desde AAAA-MM-DD [--hasta AAAA-MM-DD] [--resumen]');
 
@@ -25,7 +25,14 @@ try {
   // Huella de los valores de todos los trades (no de los nombres de campo): un refactor no debe cambiarla.
   const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
-  if (values.cuentas) {
+  if (values.incidencias) {
+    const { incidencias, payouts } = await estadoDelTitular(db(), rows[0].id, values.desde);
+    for (const i of incidencias.filter((i) => i.estado === 'abierta' && !['sin_cobertura', 'props_sin_broker', 'cuenta_numerica'].includes(i.codigo)))
+      console.log(['INCIDENCIA', i.codigo, i.fecha ? hora(i.fecha) : '-', i.cuenta ?? '-', i.mensaje].join(' | '));
+    const porCodigo = new Map<string, string>();
+    for (const i of incidencias) porCodigo.set(i.codigo, `${incidencias.filter((x) => x.codigo === i.codigo && x.estado === 'abierta').length} abiertas / ${incidencias.filter((x) => x.codigo === i.codigo).length}`);
+    console.log(`incidencias: ${[...porCodigo].map(([c, n]) => `${c} ${n}`).join('; ')}; payouts detectados ${payouts.filter((p) => p.cumpleRegla).length}`);
+  } else if (values.cuentas) {
     const vidas = await cuentasDeUsuario(db(), rows[0].id, values.desde, armarTrades(eventos));
     for (const v of vidas.filter((v) => v.estado !== 'viva' || v.vieneDe || v.sinReglaDePiso))
       console.log(['CUENTA', v.cuenta, v.programa.fase, v.estado, `compra ${hora(v.primeraVezAt)}`, v.quemadaAt ? `quemada ${hora(v.quemadaAt)}` : '',
@@ -33,7 +40,7 @@ try {
     const cuenta = (e: string) => vidas.filter((v) => v.estado === e).length;
     console.log(`cuentas: ${vidas.length} (${cuenta('viva')} vivas, ${cuenta('quemada')} quemadas, ${cuenta('paso_a_funded')} pasaron a funded, ${cuenta('desaparecida')} desaparecidas)`);
   } else if (values.libro) {
-    const { libro, cuentasBroker } = armarLibroDelTitular(eventos);
+    const { libro, cuentasBroker } = await estadoDelTitular(db(), rows[0].id, values.desde);
     const pesos = (c: number) => (c / 100).toFixed(2);
     for (const m of libro.filter((m) => m.tipo !== 'trade' && m.tipo !== 'props_sin_broker'))
       console.log(['LIBRO', hora(m.fecha), m.tipo, m.cuentaBroker ?? '-', pesos(m.resultadoCentavos), `saldo ${pesos(m.saldoDespuesCentavos)}`].join(' | '));
