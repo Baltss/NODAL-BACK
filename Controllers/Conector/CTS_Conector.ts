@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { db } from '../../DataBase/db';
 import { bearer, conectorSeguro, responderConector } from '../../Middlewares/conector';
 import { leerInstalador, ofertaDeActualizacion } from '../../Services/Conector/SV_Actualizacion';
+import { avisarActividad } from '../../Services/Titular/SV_LogConciliacion';
 import { latido, leerLoteV2, recibirInventario, recibirTelemetria, renovarSesion, vincularIdentidad, vincularPC } from '../../Services/Conector/SV_Conector';
 
 type Conector = { id: string; usuario_id: string };
@@ -50,7 +51,10 @@ export const RecibirInventario_CTS = conectorSeguro(async (req: Request, res: Re
 export const RecibirTelemetria_CTS = conectorSeguro(async (req: Request, res: Response) => {
   const lote = leerLoteV2(req.body);
   if (!lote) return responderConector(res, 422, { error: 'Lote v2 inválido.' });
-  const receipts = await recibirTelemetria(db(), (res.locals.conector as Conector).id, lote.eventos);
+  const conector = res.locals.conector as Conector;
+  const receipts = await recibirTelemetria(db(), conector.id, lote.eventos);
+  // Una ejecución o un cambio de posición: en unos segundos se imprime cómo quedó la conciliación.
+  if (receipts.some((r, i) => r.status === 'persisted' && lote.eventos[i].evento.kind !== 'balance')) avisarActividad(db(), conector.usuario_id);
   responderConector(res, 200, { protocol: 2, batchId: lote.batchId, receipts });
 });
 

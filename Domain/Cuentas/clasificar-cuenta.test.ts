@@ -60,11 +60,17 @@ describe("classifyNinjaAccount", () => {
     expect(clasificarCuenta(cuenta("MFFULIVE506724"), "2026-08-26T12:00:00Z").type).toBe("unknown");
   });
 
-  it("separa simuladores y rechaza coincidencias parciales", () => {
+  it("todo lo que diga sim o demo en la cuenta o en la conexión es simulación", () => {
     expect(clasificarCuenta(cuenta("Sim101"), "2026-08-26T12:00:00Z").type).toBe("simulator");
     expect(clasificarCuenta(cuenta("Simbroker", "En Vivo"), "2026-09-28T12:00:00Z").type).toBe("simulator");
     expect(clasificarCuenta(cuenta("Sim202"), "2026-09-28T12:00:00Z").type).toBe("simulator");
-    expect(clasificarCuenta(cuenta("SimpleAccount"), "2026-09-28T12:00:00Z").type).toBe("unknown");
+    expect(clasificarCuenta(cuenta("SimpleAccount"), "2026-09-28T12:00:00Z").type).toBe("simulator");
+    expect(clasificarCuenta(cuenta("SimSim102", "Live"), "2026-12-24T12:00:00Z").type).toBe("simulator");
+    expect(clasificarCuenta(cuenta("DEMO9402572", "Rithmic"), "2026-12-24T12:00:00Z").type).toBe("simulator");
+    // Por la conexión, aunque la cuenta parezca real.
+    expect(clasificarCuenta(cuenta("2234971", "Simulación"), "2026-12-24T12:00:00Z").type).toBe("simulator");
+    expect(clasificarCuenta(cuenta("LFE05096653910096", "Lucid demo"), "2026-12-24T12:00:00Z").type).toBe("simulator");
+    expect(clasificarCuenta(cuenta("LFE05096653910096", "Lucid - Baltss"), "2026-12-24T12:00:00Z").type).toBe("prop");
     expect(clasificarCuenta(cuenta("LFE-NO-CONFIRMADA"), "2026-08-26T12:00:00Z").type).toBe("unknown");
     expect(clasificarCuenta(cuenta("FFFUNDEDABCDEF"), "2026-08-26T12:00:00Z").type).toBe("unknown");
     expect(clasificarCuenta(cuenta("FTMO-157754"), "2026-08-26T12:00:00Z").type).toBe("unknown");

@@ -67,7 +67,8 @@ export function clasificarCuenta(cuenta: CuentaEnInventario, vistaPrimeraVezAt: 
   const name = cuenta.accountName.trim().toUpperCase();
   const common = { accountName: cuenta.accountName, connectionName: cuenta.connectionName, vistaPrimeraVezAt, fechaCompraSugerida: fechaEnBuenosAires(vistaPrimeraVezAt) };
 
-  if (/^SIM(?:\d+|BROKER)$/.test(name) || cuenta.connectionName.toLowerCase().includes("simulated"))
+  // Decisión del titular (24/12/2026): todo lo que diga "sim" o "demo" en la cuenta o en la conexión es simulación y no se toma.
+  if (/sim|demo/i.test(cuenta.accountName) || /sim|demo/i.test(cuenta.connectionName))
     return { ...common, tamanoEnCentavos: null, empresa: null, codigoEmpresa: null, fase: null, producto: null, type: "simulator" };
 
   const rule = REGLAS_CUENTAS_PROP.find((candidate) => candidate.patron.test(name));
