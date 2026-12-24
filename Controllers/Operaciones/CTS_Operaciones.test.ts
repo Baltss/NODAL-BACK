@@ -63,10 +63,11 @@ describe.skipIf(!url)('Operaciones por HTTP', () => {
 
   it('devuelve las conciliaciones y el historial del mes, lo último arriba, con la identidad de cada cuenta', async () => {
     const r = await ver();
-    expect(r).toMatchObject({ status: 200, ok: true, periodo: '2026-12', partidaAt: null, perdidas: [] });
+    expect(r).toMatchObject({ status: 200, ok: true, periodo: '2026-12', partidaAt: null, perdidas: [],
+      resultadoCentavos: 20_000 }); // el conciliado (+300) y el que no tiene cobertura (-100)
     expect(r.periodos).toContain('2026-11');
     expect(r.conciliaciones).toHaveLength(1);
-    expect(r.conciliaciones[0]).toMatchObject({ cuentaBroker: BROKER, resultadoCentavos: 30_000, saldoDespuesCentavos: 1_030_000, decision: null,
+    expect(r.conciliaciones[0]).toMatchObject({ cuentaBroker: BROKER, resultadoCentavos: 30_000, saldoDespuesCentavos: 1_030_000, decision: null, repartoAMano: false,
       reparto: [{ cuenta: P1, centavos: 15_000, identidad: null, fase: 'Evaluation' }, { cuenta: P2, centavos: 15_000, identidad: { nombre: 'Alanis' } }] });
     expect(r.trades.map((t: { cuenta: string; estado: string }) => [t.cuenta, t.estado])).toEqual([
       [P3, 'props_sin_broker'], [BROKER, 'sin_cobertura'], [BROKER, 'conciliado'], [P1, 'conciliado'], [P2, 'conciliado']]);
