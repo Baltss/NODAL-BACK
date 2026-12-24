@@ -1,5 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrar } from '../../DataBase/migrar';
 
@@ -9,6 +11,8 @@ if (url) process.env.DATABASE_URL = url;
 const { db } = await import('../../DataBase/db');
 const { app } = await import('../../app');
 const { crearCodigoDeEnlace } = await import('../../Services/Conector/SV_Conector');
+const { VERSION_CONECTOR } = await import('../../Services/Conector/SV_Actualizacion');
+const INSTALADOR = join(process.cwd(), 'private', 'downloads', 'NODAL-Conector-V2.exe');
 
 const U = '11111111-1111-1111-1111-111111111111';
 const OTRO = '44444444-4444-4444-4444-444444444444';
@@ -56,9 +60,14 @@ describe.skipIf(!url)('contrato del conector', () => {
     expect(r.status).toBe(202);
     expect(r.headers.get('cache-control')).toContain('no-store');
     expect((await db().query('select version, ultima_senal_at is not null senal from conectores')).rows).toEqual([{ version: '0.20', senal: true }]);
-    // Sin instalador publicado no hay oferta ni descarga.
-    expect(await r.json()).toEqual({ accepted: true });
-    expect((await post('update', {}, acceso)).status).toBe(404);
+    // Con instalador publicado se ofrece con su versión y su huella, y se descarga; sin él, ni oferta ni descarga.
+    const exe = existsSync(INSTALADOR) ? readFileSync(INSTALADOR) : null;
+    expect(await r.json()).toEqual(exe
+      ? { accepted: true, update: { latestVersion: VERSION_CONECTOR, sha256: createHash('sha256').update(exe).digest('hex').toUpperCase() } }
+      : { accepted: true });
+    const descarga = await post('update', {}, acceso);
+    expect(descarga.status).toBe(exe ? 200 : 404);
+    if (exe) expect(Buffer.from(await descarga.arrayBuffer()).equals(exe)).toBe(true);
   });
 
   it('telemetría v2: guarda, reconoce repetidos, separa conflictos y simuladores', async () => {
