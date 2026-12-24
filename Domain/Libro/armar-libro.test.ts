@@ -1,18 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
 import { armarLibro } from './armar-libro';
+import { repartirExacto } from './repartir-resultado';
 
 const trade = (accountName: string, abiertoAt: string, planoAt: string, saldoInicial: number, saldoFinal: number, rol: TradeClasificado['rol'] = 'broker') =>
   ({ accountName, abiertoAt, planoAt, ultimoEventoAt: planoAt, saldoInicial, saldoFinal, rol }) as TradeClasificado;
 
-const cobertura = (broker: TradeClasificado, resultado: number, props: string[]): Cobertura => {
-  const porCuenta = Math.sign(resultado) * Math.round(Math.abs(resultado) / props.length);
-  return {
-    broker, copiador: [], resultadoBrokerEnCentavos: resultado, repartidoEnCentavos: porCuenta * props.length,
-    diferenciaRedondeoEnCentavos: porCuenta * props.length - resultado, estado: props.length ? 'ready' : 'unmatched',
-    props: props.map((p) => ({ ...trade(p, broker.abiertoAt, broker.planoAt!, 50_000, 50_000, 'prop'), resultadoBrokerRepartidoEnCentavos: porCuenta })),
-  };
-};
+const cobertura = (broker: TradeClasificado, resultado: number, props: string[]): Cobertura => ({
+  broker, copiador: [], resultadoBrokerEnCentavos: resultado, estado: props.length ? 'ready' : 'unmatched',
+  props: props.map((p) => trade(p, broker.abiertoAt, broker.planoAt!, 50_000, 50_000, 'prop')),
+  cuentasSinTrade: [], reparto: repartirExacto(resultado, props), manual: null,
+});
 
 describe('armarLibro', () => {
   it('el reparto suma exacto el resultado del broker: el redondeo va a la primera cuenta', () => {

@@ -1,6 +1,7 @@
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
-import type { LineaDelLibro, MovimientoDelLibro } from '../Libro/armar-libro';
+import type { MovimientoDelLibro } from '../Libro/armar-libro';
+import type { LineaDelLibro } from '../Libro/repartir-resultado';
 import type { PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import { claves } from '../Incidencias/claves';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
@@ -10,10 +11,16 @@ export type Decision = Readonly<{
   clave: string;
   solucion: Solucion;
   datos: Readonly<{
-    /** asignar_cuentas_prop: cuentas prop del trade del broker. */
+    /** conciliar: ids de los trades del broker y de las props, y cuentas prop cuyo trade Ninja no informó. */
+    brokers?: readonly string[];
+    props?: readonly string[];
     cuentas?: readonly string[];
-    /** elegir/asignar_trade_del_broker: clave de la cobertura del broker elegido. */
-    cobertura?: string;
+    /** conciliar: reparto a mano (si falta, partes iguales). */
+    reparto?: readonly LineaDelLibro[];
+    /** conciliar: corrige el resultado que informó Ninja. cerrar_trade: con cuánto cerró. */
+    resultadoCentavos?: number;
+    /** eliminar: ids de los trades que dejan de contar. */
+    trades?: readonly string[];
     /** indicar_cuenta_funded: la funded a la que pasó la evaluación. */
     funded?: string;
     /** confirmar_tipo_de_cuenta */
@@ -28,38 +35,13 @@ export type Decision = Readonly<{
   motivo: string;
 }>;
 
-/** Reparto igual con el resto del redondeo en la primera cuenta (la misma regla que el libro automático). */
-function repartir(totalCentavos: number, cuentas: readonly string[]): LineaDelLibro[] {
-  const ordenadas = [...new Set(cuentas)].sort();
-  const parte = Math.sign(totalCentavos) * Math.round(Math.abs(totalCentavos) / ordenadas.length);
-  return ordenadas.map((cuenta, i) => ({ cuenta, centavos: i === 0 ? totalCentavos - parte * (ordenadas.length - 1) : parte }));
-}
-
 /**
- * Aplica las decisiones al libro calculado. No cambia saldos: solo cómo se clasifica cada
- * movimiento y entre qué cuentas prop se reparte. Se aplica en cada cálculo, así que un
- * recálculo nunca pisa lo que el trader resolvió.
+ * Aplica al libro las decisiones sobre movimientos de dinero. Las de conciliación ya vienen
+ * aplicadas en las coberturas (Domain/Cobertura/conciliar-a-mano.ts).
  */
 export function aplicarDecisionesAlLibro(libro: readonly MovimientoDelLibro[], decisiones: readonly Decision[]): MovimientoDelLibro[] {
-  const porClave = new Map(decisiones.map((d) => [d.clave, d]));
-  // Props sin broker que el trader asignó a un trade del broker: se suman a esa cobertura.
-  const propsAsignadas = new Map<string, string[]>();
-  for (const m of libro) {
-    const d = porClave.get(m.clave);
-    if (m.tipo === 'props_sin_broker' && d?.datos.cobertura)
-      propsAsignadas.set(d.datos.cobertura, [...(propsAsignadas.get(d.datos.cobertura) ?? []), ...m.lineas.map((l) => l.cuenta)]);
-  }
-
-  return libro.flatMap((m): MovimientoDelLibro[] => {
-    const d = porClave.get(m.clave);
-    if (m.tipo === 'props_sin_broker' && d?.datos.cobertura) return [];
-    const extra = propsAsignadas.get(m.clave) ?? [];
-    if (d?.solucion === 'asignar_cuentas_prop' && d.datos.cuentas?.length)
-      return [{ ...m, tipo: 'trade', lineas: repartir(m.resultadoCentavos, [...d.datos.cuentas, ...extra]) }];
-    if (extra.length) return [{ ...m, tipo: 'trade', lineas: repartir(m.resultadoCentavos, [...m.lineas.map((l) => l.cuenta), ...extra]) }];
-    if (d?.solucion === 'es_un_trade_no_informado' && (m.tipo === 'deposito' || m.tipo === 'retiro')) return [{ ...m, tipo: 'trade_no_informado' }];
-    return [m];
-  });
+  const noInformados = new Set(decisiones.filter((d) => d.solucion === 'es_un_trade_no_informado').map((d) => d.clave));
+  return libro.map((m) => noInformados.has(m.clave) && (m.tipo === 'deposito' || m.tipo === 'retiro') ? { ...m, tipo: 'trade_no_informado' } : m);
 }
 
 /** Una incidencia con una decisión del trader queda resuelta. */
@@ -68,14 +50,16 @@ export function resolverIncidencias(incidencias: readonly Incidencia[], decision
   return incidencias.map((i) => ({ ...i, estado: decididas.has(i.clave) ? 'resuelta' as const : i.estado, decision: decididas.get(i.clave) ?? null }));
 }
 
+/** Cambian qué trades cuentan: tienen su propia revisión de conflictos (Services/Operaciones). */
+export const DE_OPERACIONES: ReadonlySet<Solucion> = new Set<Solucion>(['conciliar', 'eliminar', 'cerrar_trade']);
+
 /** Valida una decisión contra la incidencia vigente: solo se acepta una salida que la incidencia ofrece. */
 export function validarDecision(incidencias: readonly Incidencia[], decision: Decision): string | null {
   const incidencia = incidencias.find((i) => i.clave === decision.clave);
   if (!incidencia) return 'No existe esa incidencia (puede que ya se haya resuelto).';
   if (!incidencia.soluciones.includes(decision.solucion)) return 'Esa solución no corresponde a esta incidencia.';
   if (!decision.motivo.trim()) return 'Falta el motivo.';
-  if (decision.solucion === 'asignar_cuentas_prop' && !decision.datos.cuentas?.length) return 'Elegí al menos una cuenta prop.';
-  if ((decision.solucion === 'elegir_trade_del_broker' || decision.solucion === 'asignar_trade_del_broker') && !decision.datos.cobertura) return 'Elegí el trade del broker.';
+  if (DE_OPERACIONES.has(decision.solucion)) return 'Los trades se corrigen desde Operaciones.';
   if (decision.solucion === 'indicar_cuenta_funded' && !decision.datos.funded) return 'Indicá la cuenta funded.';
   if (decision.solucion === 'confirmar_tipo_de_cuenta' && !decision.datos.tipo) return 'Indicá si la cuenta es broker o prop.';
   const centavos = (v: number | undefined) => Number.isSafeInteger(v) && v! >= 0;

@@ -9,3 +9,8 @@ export async function insertarCierre(cliente: pg.Pool | pg.PoolClient, usuarioId
   );
   return rowCount === 1;
 }
+
+export async function periodosCerrados(cliente: pg.Pool | pg.PoolClient, usuarioId: string): Promise<Set<string>> {
+  const { rows } = await cliente.query<{ periodo: string }>('select periodo from cierres where usuario_id = $1', [usuarioId]);
+  return new Set(rows.map((r) => r.periodo));
+}

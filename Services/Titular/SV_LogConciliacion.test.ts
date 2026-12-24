@@ -9,9 +9,9 @@ const trade = (accountName: string, rol: 'broker' | 'prop', v: Partial<TradeClas
 describe('lineasDeConciliacion', () => {
   it('una línea clara por trade: estado, horario, broker, resultado y props', () => {
     const lista = { broker: trade('2234971', 'broker'), copiador: [trade('2234971', 'broker')], estado: 'ready', resultadoBrokerEnCentavos: 69_926,
-      props: [{ ...trade('LFE…096', 'prop'), resultadoBrokerRepartidoEnCentavos: 34_963 }, { ...trade('LFE…097', 'prop'), resultadoBrokerRepartidoEnCentavos: 34_963 }] } as unknown as Cobertura;
+      reparto: [{ cuenta: 'LFE…096', centavos: 34_963 }, { cuenta: 'LFE…097', centavos: 34_963 }] } as unknown as Cobertura;
     const sola = { broker: trade('2234971', 'broker', { abiertoAt: '2026-12-24T15:00:00Z', planoAt: null }), copiador: [], estado: 'unmatched',
-      resultadoBrokerEnCentavos: -1_074, props: [] } as unknown as Cobertura;
+      resultadoBrokerEnCentavos: -1_074, reparto: [] } as unknown as Cobertura;
     const lineas = lineasDeConciliacion({ coberturas: [lista, sola], propsSinBroker: [[trade('LFE…098', 'prop')]], abiertos: [trade('2234971', 'broker', { estado: 'open' })] });
     expect(lineas.map((l) => l.texto)).toEqual([
       'CONCILIACION CONCILIADO | 24/12, 11:17:02 a 24/12, 11:17:07 | broker 2234971 Long 1 NQ MAR27 | resultado 699.26 | props LFE…096 349.63, LFE…097 349.63 | +1 orden(es) del copiador',

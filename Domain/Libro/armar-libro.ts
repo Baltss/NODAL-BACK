@@ -1,8 +1,7 @@
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
 import type { MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
 import { claves } from '../Incidencias/claves';
-
-export type LineaDelLibro = Readonly<{ cuenta: string; centavos: number }>;
+import type { LineaDelLibro } from './repartir-resultado';
 
 export type MovimientoDelLibro = Readonly<{
   tipo: 'trade' | 'sin_cobertura' | 'conflicto' | 'props_sin_broker' | 'deposito' | 'retiro' | 'trade_no_informado';
@@ -20,15 +19,6 @@ export type MovimientoDelLibro = Readonly<{
 }>;
 
 const centavos = (valor: number) => Math.round(valor * 100);
-
-function lineasDe(cobertura: Cobertura): LineaDelLibro[] {
-  const lineas = [...cobertura.props]
-    .sort((a, b) => a.accountName.localeCompare(b.accountName))
-    .map((p) => ({ cuenta: p.accountName, centavos: p.resultadoBrokerRepartidoEnCentavos }));
-  // El resto del redondeo queda en la cuenta líder (la primera), para que el reparto sume exacto.
-  if (lineas.length) lineas[0] = { ...lineas[0], centavos: lineas[0].centavos - cobertura.diferenciaRedondeoEnCentavos };
-  return lineas;
-}
 
 const TIPO_DE_COBERTURA = { ready: 'trade', unmatched: 'sin_cobertura', conflict: 'conflicto' } as const;
 
@@ -49,7 +39,7 @@ export function armarLibro(
       fecha: [c.broker, ...c.copiador].map((t) => t.planoAt ?? t.ultimoEventoAt).sort().at(-1)!,
       cuentaBroker: c.broker.accountName,
       resultadoCentavos: c.resultadoBrokerEnCentavos,
-      lineas: c.estado === 'ready' ? lineasDe(c) : [],
+      lineas: c.reparto,
     })),
     ...propsSinBroker.map((grupo) => ({
       tipo: 'props_sin_broker' as const,

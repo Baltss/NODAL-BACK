@@ -79,8 +79,7 @@ describe("automatic operation batches", () => {
 
     expect(batch.estado).toBe("ready");
     expect(batch.props).toHaveLength(5);
-    expect(batch.props.every((prop) => prop.resultadoBrokerRepartidoEnCentavos === 10_000)).toBe(true);
-    expect(batch.diferenciaRedondeoEnCentavos).toBe(0);
+    expect(batch.reparto.map((l) => l.centavos)).toEqual([10_000, 10_000, 10_000, 10_000, 10_000]);
   });
 
   it("conserva el total esperado mientras algunas replicas siguen cerrando", () => {
@@ -152,8 +151,7 @@ describe("automatic operation batches", () => {
 
     const [batch] = emparejarBrokerYProps([...props, broker]);
 
-    expect(batch.props.map((prop) => prop.resultadoBrokerRepartidoEnCentavos)).toEqual([-10_743, -10_743, -10_743]);
-    expect(batch.diferenciaRedondeoEnCentavos).toBe(-1);
+    expect(batch.reparto.map((l) => l.centavos)).toEqual([-10_742, -10_743, -10_743]);
   });
 
   it("detects when the same broker account is assigned to simultaneous cycles", () => {
@@ -179,11 +177,7 @@ describe("automatic operation batches", () => {
 
     expect(emparejarBrokerYProps([...props, broker])[0]).toMatchObject({
       resultadoBrokerEnCentavos: 72_064,
-      repartidoEnCentavos: 72_065,
-      props: Array.from({ length: 5 }, () => expect.objectContaining({
-        resultadoBrokerRepartidoEnCentavos: 14_413,
-      })),
-      diferenciaRedondeoEnCentavos: 1,
+      reparto: [14_412, 14_413, 14_413, 14_413, 14_413].map((centavos) => expect.objectContaining({ centavos })),
       estado: "ready",
     });
   });
@@ -209,9 +203,7 @@ describe("automatic operation batches", () => {
     expect(batch.estado).toBe("ready");
     expect(batch.props).toHaveLength(5);
     expect(batch.props.filter((prop) => prop.cuentaId === null)).toHaveLength(3);
-    expect(batch.props.map((prop) => prop.resultadoBrokerRepartidoEnCentavos))
-      .toEqual([13_985, 13_985, 13_985, 13_985, 13_985]);
-    expect(batch.diferenciaRedondeoEnCentavos).toBe(-1);
+    expect(batch.reparto.map((l) => l.centavos)).toEqual([13_986, 13_985, 13_985, 13_985, 13_985]);
   });
 
   it("matches NQ prop legs with an MNQ broker hedge for the same contract", () => {
@@ -267,12 +259,8 @@ describe("automatic operation batches", () => {
     expect(contarPropsDelBroker([primary, duplicate, broker], broker)).toBe(1);
     expect(emparejarBrokerYProps([primary, duplicate, broker])[0]).toMatchObject({
       resultadoBrokerEnCentavos: -12_574,
-      repartidoEnCentavos: -12_574,
-      props: [expect.objectContaining({
-        cuentaId: "franco-lucid",
-        resultadoBrokerRepartidoEnCentavos: -12_574,
-      })],
-      diferenciaRedondeoEnCentavos: 0,
+      props: [expect.objectContaining({ cuentaId: "franco-lucid" })],
+      reparto: [expect.objectContaining({ centavos: -12_574 })],
       estado: "ready",
     });
   });
@@ -432,9 +420,9 @@ describe("automatic operation batches", () => {
       const coberturas = emparejarBrokerYProps([principal(), ...props(),
         orden("2026-12-11T20:39:25.000Z", -35.74, "Short"), orden("2026-12-11T20:39:26.000Z", -90.74, "Long")]);
       expect(coberturas).toHaveLength(1);
-      expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 56_278, repartidoEnCentavos: 56_278 });
+      expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 56_278 });
       expect(coberturas[0].copiador.map((t) => t.resultado)).toEqual([-35.74, -90.74]);
-      expect(coberturas[0].props.map((p) => p.resultadoBrokerRepartidoEnCentavos)).toEqual([28_139, 28_139]);
+      expect(coberturas[0].reparto.map((l) => l.centavos)).toEqual([28_139, 28_139]);
     });
 
     it("un trade que abre más de 5 s después del cierre es un trade aparte", () => {

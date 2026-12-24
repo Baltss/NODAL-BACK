@@ -4,12 +4,12 @@ import { armarIncidencias, type DatosDeIncidencias } from './armar-incidencias';
 
 const vacio: DatosDeIncidencias = { coberturas: [], propsSinBroker: [], dinero: [], cuentas: [], payouts: [], abiertos: [], cuentasNumericas: [], partidaAt: '2026-12-01T03:00:00Z', cuentasSinPrecio: [] };
 const broker = { accountName: '2234971', abiertoAt: '2026-12-18T15:47:36Z', planoAt: '2026-12-18T15:59:46Z', ultimoEventoAt: '2026-12-18T15:59:46Z' } as TradeClasificado;
-const sinCobertura = { broker, copiador: [], estado: 'unmatched', resultadoBrokerEnCentavos: 69_926, props: [], repartidoEnCentavos: 0, diferenciaRedondeoEnCentavos: 69_926 } as Cobertura;
+const sinCobertura = { broker, copiador: [], estado: 'unmatched', resultadoBrokerEnCentavos: 69_926, props: [], cuentasSinTrade: [], reparto: [], manual: null } as Cobertura;
 
 describe('armarIncidencias', () => {
   it('un trade sin cobertura queda abierto 24 h y después se resuelve solo como sin cobertura', () => {
     const antes = armarIncidencias({ ...vacio, coberturas: [sinCobertura] }, new Date('2026-12-19T10:00:00Z'));
-    expect(antes).toMatchObject([{ codigo: 'sin_cobertura', estado: 'abierta', soluciones: ['asignar_cuentas_prop', 'confirmar_sin_cobertura'] }]);
+    expect(antes).toMatchObject([{ codigo: 'sin_cobertura', estado: 'abierta', soluciones: ['conciliar', 'confirmar_sin_cobertura'] }]);
     const despues = armarIncidencias({ ...vacio, coberturas: [sinCobertura] }, new Date('2026-12-19T16:00:00Z'));
     expect(despues).toMatchObject([{ codigo: 'sin_cobertura', estado: 'resuelta_sola' }]);
   });

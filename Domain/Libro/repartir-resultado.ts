@@ -3,6 +3,15 @@ export type ResultadoDeCuenta = {
   montoEnCentavos: number;
 };
 
+export type LineaDelLibro = Readonly<{ cuenta: string; centavos: number }>;
+
+/** Reparte en partes iguales entre las cuentas (sin repetir). Suma exacto: el redondeo queda en la primera. */
+export function repartirExacto(totalCentavos: number, cuentas: readonly string[]): LineaDelLibro[] {
+  const ordenadas = [...new Set(cuentas)].sort();
+  const parte = redondearComoPlanilla(totalCentavos / Math.max(ordenadas.length, 1));
+  return ordenadas.map((cuenta, i) => ({ cuenta, centavos: i === 0 ? totalCentavos - parte * (ordenadas.length - 1) : parte }));
+}
+
 export type AsientoBroker =
   | { destino: "NETO_BROKER_POSITIVE"; magnitudEnCentavos: number }
   | { destino: "NETO_BROKER_NEGATIVE"; magnitudEnCentavos: number }

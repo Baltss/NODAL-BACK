@@ -23,10 +23,12 @@ type Vista = { cuenta: string; conexion: string; at: string; saldo: number | nul
  */
 export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conector_id?: string })[], vistas: readonly Vista[], decisiones: readonly Decision[] = [], ahora = new Date()) {
   const confirmados = tiposConfirmados(decisiones);
-  const { coberturas, propsSinBroker, abiertos, trades } = armarCoberturas(filas, ahora, confirmados);
+  const { coberturas, propsSinBroker, abiertos, trades, eliminados } = armarCoberturas(filas, ahora, decisiones);
   const cuentasBroker = [...new Set(trades.filter((t) => t.rol === 'broker').map((t) => t.accountName))];
+  // El dinero y los payouts miran todos los trades, también los eliminados: su plata se movió de verdad
+  // y no tiene que aparecer como un depósito o un payout.
   const dinero = cuentasBroker.flatMap((cuenta) => detectarMovimientosDeDinero(cuenta, trades, filas));
-  const cuentas = aplicarDecisionesALasCuentas(armarCuentasDelTitular(trades, vistas), decisiones);
+  const cuentas = aplicarDecisionesALasCuentas(armarCuentasDelTitular(trades.filter((t) => !eliminados.has(t)), vistas), decisiones);
   const payouts = cuentas.filter((c) => c.programa.fase === 'Funded')
     .flatMap((c) => detectarPayouts(c.cuenta, c.primeraVezAt, trades, filas));
   const partida = puntoDePartida(decisiones);

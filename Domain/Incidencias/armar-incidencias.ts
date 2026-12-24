@@ -6,8 +6,7 @@ import { claves } from './claves';
 
 /** Cada salida lleva a una acción del trader en la app (o se resuelve sola al vencer el plazo). */
 export type Solucion =
-  | 'asignar_cuentas_prop' | 'confirmar_sin_cobertura' | 'elegir_trade_del_broker' | 'asignar_trade_del_broker'
-  | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'es_un_trade_no_informado' | 'confirmar_payout'
+  | 'conciliar' | 'eliminar' | 'confirmar_sin_cobertura' | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'es_un_trade_no_informado' | 'confirmar_payout'
   | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'cargar_regla_del_programa' | 'confirmar_tipo_de_cuenta'
   | 'confirmar_punto_de_partida' | 'cargar_precio';
 
@@ -74,17 +73,18 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
     const clave = claves.cobertura(c);
     if (c.estado === 'conflict')
       agregar({ codigo: 'cobertura_ambigua', clave, fecha: cierre(c.broker), cuenta: c.broker.accountName,
-        mensaje: 'Las cuentas prop encajan con más de un trade del broker al mismo tiempo.', soluciones: ['elegir_trade_del_broker'] });
-    if (c.estado === 'unmatched')
+        mensaje: 'Las cuentas prop encajan con más de un trade del broker al mismo tiempo.', soluciones: ['conciliar'] });
+    // Si el trader ya la separó a mano, no hay nada que preguntar.
+    if (c.estado === 'unmatched' && !c.manual)
       agregar({ codigo: 'sin_cobertura', clave, fecha: cierre(c.broker), cuenta: c.broker.accountName,
         mensaje: `Trade del broker de ${pesos(c.resultadoBrokerEnCentavos)} sin cuentas prop.`,
-        soluciones: ['asignar_cuentas_prop', 'confirmar_sin_cobertura'], venceAt: mas(cierre(c.broker), 24 * HORA), alVencer: 'Queda como trade sin cobertura.' });
+        soluciones: ['conciliar', 'confirmar_sin_cobertura'], venceAt: mas(cierre(c.broker), 24 * HORA), alVencer: 'Queda como trade sin cobertura.' });
   }
   for (const grupo of datos.propsSinBroker) {
     const primero = grupo[0];
     agregar({ codigo: 'props_sin_broker', clave: claves.props(grupo), fecha: cierre(primero), cuenta: null,
       mensaje: `${grupo.length} cuenta(s) prop operaron sin un trade del broker.`,
-      soluciones: ['asignar_trade_del_broker', 'confirmar_props_sin_broker'], venceAt: mas(cierre(primero), 24 * HORA), alVencer: 'Queda como día operado sin broker (resultado 0).' });
+      soluciones: ['conciliar', 'confirmar_props_sin_broker'], venceAt: mas(cierre(primero), 24 * HORA), alVencer: 'Queda como día operado sin broker (resultado 0).' });
   }
   for (const m of datos.dinero.filter((m) => m.efectivoCentavos !== 0)) {
     const deposito = m.efectivoCentavos > 0;

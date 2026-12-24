@@ -1,7 +1,10 @@
 import type pg from 'pg';
 import { clasificarCuenta } from '../../Domain/Cuentas/clasificar-cuenta';
-import { buscarPropsSinBroker, emparejarBrokerYProps, type TradeClasificado } from '../../Domain/Cobertura/emparejar-broker-y-props';
+import { conciliar } from '../../Domain/Cobertura/conciliar-a-mano';
+import type { TradeClasificado } from '../../Domain/Cobertura/emparejar-broker-y-props';
+import { tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import type { FilaTelemetria } from '../../Domain/Trades/estado-en-vivo';
+import { decisionesVigentes } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Trades/SV_Trades';
 
@@ -16,25 +19,22 @@ function rolDeCuenta(accountName: string, connectionName: string, confirmados: R
   return tipo === 'prop' ? 'prop' : tipo === 'numeric' ? 'broker' : null;
 }
 
-/** Trades del titular (de todas sus PCs) emparejados en coberturas: broker + props. */
-export function armarCoberturas(filas: readonly (FilaTelemetria & { conector_id?: string })[], ahora = new Date(), confirmados: ReadonlyMap<string, 'broker' | 'prop'> = new Map()) {
+/** Trades del titular, de todas sus PCs, con el rol de cada cuenta (broker o prop). */
+export function clasificarTrades(filas: readonly (FilaTelemetria & { conector_id?: string })[], ahora = new Date(), decisiones: readonly Decision[] = []): TradeClasificado[] {
+  const confirmados = tiposConfirmados(decisiones);
   const pcsDeCuenta = new Map<string, Set<string>>();
   for (const fila of filas) if (fila.conector_id) (pcsDeCuenta.get(fila.account_name) ?? pcsDeCuenta.set(fila.account_name, new Set()).get(fila.account_name)!).add(fila.conector_id);
-
-  const clasificados: TradeClasificado[] = armarTrades(filas, ahora).flatMap((trade) => {
+  return armarTrades(filas, ahora).flatMap((trade) => {
     const rol = rolDeCuenta(trade.accountName, trade.connectionName, confirmados);
     return rol ? [{ ...trade, rol, cuentaId: trade.accountName, pcs: [...(pcsDeCuenta.get(trade.accountName) ?? [])] }] : [];
   });
-  const coberturas = emparejarBrokerYProps(clasificados);
-  const emparejadas = new Set(coberturas.flatMap((c) => c.props.map((p) => `${p.accountName}@${p.abiertoAt}`)));
-  return {
-    coberturas,
-    propsSinBroker: buscarPropsSinBroker(clasificados.filter((t) => t.rol === 'prop' && !emparejadas.has(`${t.accountName}@${t.abiertoAt}`))),
-    abiertos: clasificados.filter((t) => t.estado !== 'closed'),
-    trades: clasificados
-  };
 }
 
+/** Trades emparejados en coberturas (broker + props), con las decisiones del trader aplicadas. */
+export const armarCoberturas = (filas: readonly (FilaTelemetria & { conector_id?: string })[], ahora = new Date(), decisiones: readonly Decision[] = []) =>
+  conciliar(clasificarTrades(filas, ahora, decisiones), decisiones);
+
 export async function coberturasDeUsuario(pool: pg.Pool, usuarioId: string, desde: string, ahora = new Date()) {
-  return armarCoberturas(await eventosDeUsuario(pool, usuarioId, desde), ahora);
+  const [filas, decisiones] = await Promise.all([eventosDeUsuario(pool, usuarioId, desde), decisionesVigentes(pool, usuarioId)]);
+  return armarCoberturas(filas, ahora, decisiones);
 }

@@ -1,4 +1,4 @@
-import { redondearComoPlanilla } from "../Libro/repartir-resultado";
+import { redondearComoPlanilla, repartirExacto, type LineaDelLibro } from "../Libro/repartir-resultado";
 import type { Trade } from "../Trades/armar-trades";
 
 export type TradeClasificado = Trade & Readonly<{
@@ -10,13 +10,17 @@ export type TradeClasificado = Trade & Readonly<{
 
 export type Cobertura = Readonly<{
   broker: TradeClasificado;
-  /** Órdenes del copiador que abrieron segundos después del cierre: su resultado es parte del trade. */
+  /** Otros trades del broker que son parte de este: órdenes del copiador, o los que sumó el trader. */
   copiador: readonly TradeClasificado[];
   resultadoBrokerEnCentavos: number;
-  repartidoEnCentavos: number;
-  props: ReadonlyArray<TradeClasificado & Readonly<{ resultadoBrokerRepartidoEnCentavos: number }>>;
-  diferenciaRedondeoEnCentavos: number;
+  props: readonly TradeClasificado[];
+  /** Cuentas que el trader asignó sin que Ninja informara su trade (PC apagada, por ejemplo). */
+  cuentasSinTrade: readonly string[];
+  /** Cuánto del resultado le toca a cada cuenta prop: suma exacto. */
+  reparto: readonly LineaDelLibro[];
   estado: "conflict" | "ready" | "unmatched";
+  /** La decisión del trader que la armó; null si la armó el sistema. */
+  manual: Readonly<{ clave: string; motivo: string }> | null;
 }>;
 
 // El copiador puede informar la apertura prop algunos segundos después que la
@@ -46,7 +50,7 @@ function alineadosEnElTiempo(
     Math.abs(Date.parse(left.asentadoAt) - Date.parse(right.asentadoAt)) <= toleranciaCierrePorDefectoMs;
 }
 
-function opuestas(left: Trade["direccion"], right: Trade["direccion"]) {
+export function opuestas(left: Trade["direccion"], right: Trade["direccion"]) {
   return (left === "Long" && right === "Short") || (left === "Short" && right === "Long");
 }
 
@@ -57,7 +61,7 @@ function instrumentoParaCobertura(instrument: string) {
   return [normalizedRoot, ...contract].join(" ");
 }
 
-function instrumentoCompatible(left: Trade, right: Trade) {
+export function instrumentoCompatible(left: Trade, right: Trade) {
   return left.instrumentos.length === 1 &&
     right.instrumentos.length === 1 &&
     instrumentoParaCobertura(left.instrumentos[0]) ===
@@ -146,24 +150,23 @@ export function emparejarBrokerYProps(
         broker,
         copiador,
         resultadoBrokerEnCentavos: resultado ?? 0,
-        repartidoEnCentavos: 0,
         props: [],
-        diferenciaRedondeoEnCentavos: resultado ?? 0,
+        cuentasSinTrade: [],
+        reparto: [],
         estado: conflict ? "conflict" as const : "unmatched" as const,
+        manual: null,
       };
     }
 
-    const perProp = redondearComoPlanilla(resultado / candidates.length);
-    const props = candidates.map((trade) => ({ ...trade, resultadoBrokerRepartidoEnCentavos: perProp }));
-    const repartidoEnCentavos = perProp * props.length;
     return {
       broker,
       copiador,
       resultadoBrokerEnCentavos: resultado,
-      repartidoEnCentavos,
-      props,
-      diferenciaRedondeoEnCentavos: repartidoEnCentavos - resultado,
+      props: candidates,
+      cuentasSinTrade: [],
+      reparto: repartirExacto(resultado, candidates.map((trade) => trade.accountName)),
       estado: "ready" as const,
+      manual: null,
     };
   });
 }

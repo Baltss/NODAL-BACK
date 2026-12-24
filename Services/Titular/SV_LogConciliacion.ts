@@ -21,8 +21,8 @@ export function lineasDeConciliacion(datos: Readonly<{
     texto: [`CONCILIACION ${ESTADO[c.estado]}`, `${hora(c.broker.abiertoAt)} a ${hora(c.broker.planoAt)}`,
       `broker ${c.broker.accountName} ${c.broker.direccion ?? ''} ${c.broker.quantity} ${c.broker.instrumentos.join('+')}`.trim(),
       `resultado ${pesos(c.resultadoBrokerEnCentavos)}`,
-      c.props.length ? `props ${c.props.map((p) => `${p.accountName} ${pesos(p.resultadoBrokerRepartidoEnCentavos)}`).join(', ')}` : 'sin props',
-      ...(c.copiador.length ? [`+${c.copiador.length} orden(es) del copiador`] : [])].join(' | ')
+      c.reparto.length ? `props ${c.reparto.map((l) => `${l.cuenta} ${pesos(l.centavos)}`).join(', ')}` : 'sin props',
+      ...(c.copiador.length ? [`+${c.copiador.length} orden(es) del copiador`] : []), ...(c.manual ? ['a mano'] : [])].join(' | ')
   });
   return [
     ...datos.coberturas.map(cobertura),
