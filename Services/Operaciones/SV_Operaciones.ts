@@ -4,6 +4,7 @@ import type { TradeClasificado } from '../../Domain/Cobertura/emparejar-broker-y
 import { revisarCambio, UNA_HORA_MS, type Cambio } from '../../Domain/Cobertura/revisar-cambio';
 import { aplicarDecisionesALasCuentas, puntoDePartida } from '../../Domain/Decisiones/aplicar-decisiones';
 import { claves, idDeTrade } from '../../Domain/Incidencias/claves';
+import { repartirExacto } from '../../Domain/Libro/repartir-resultado';
 import { periodoDe } from '../../Domain/Periodos/periodo';
 import { transaccion } from '../../DataBase/db';
 import { ErrorApp } from '../../Middlewares/errores';
@@ -43,12 +44,12 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
 
   // La identidad de una cuenta es la de la PC que más veces la mostró.
   const veces = new Map<string, Map<string, number>>();
-  const contar = (numero: string, pc: string) => {
+  const contar = (numero: string, pc: string, cuantas = 1) => {
     const porPC = veces.get(numero) ?? veces.set(numero, new Map()).get(numero)!;
     const id = identidades.get(pc)?.id ?? '';
-    porPC.set(id, (porPC.get(id) ?? 0) + 1);
+    porPC.set(id, (porPC.get(id) ?? 0) + cuantas);
   };
-  vistas.forEach((v) => contar(v.cuenta, v.conector_id));
+  vistas.forEach((v) => contar(v.cuenta, v.conector_id, v.veces));
   trades.forEach((t) => { if (!veces.has(t.accountName)) t.pcs?.forEach((pc) => contar(t.accountName, pc)); });
   const porId = new Map([...identidades.values()].map((i) => [i.id, i]));
   const identidadDe = (numero: string) => porId.get([...(veces.get(numero) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '') ?? null;
@@ -68,6 +69,8 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
   return {
     periodo, periodos: [...new Set([periodoDe(ahora), ...c.trades.filter(cuenta).map((t) => periodoDe(cierreDe(t)))])].sort().reverse(),
     cerrado: cerrados.has(periodo), partidaAt,
+    /** Lo que movieron en el mes todos los trades del broker, conciliados o no. */
+    resultadoCentavos: c.coberturas.filter((x) => delMes(x.broker)).reduce((total, x) => total + x.resultadoBrokerEnCentavos, 0),
     conciliaciones: c.coberturas.filter((x) => x.estado === 'ready' && delMes(x.broker)).map((x) => {
       const brokers = [x.broker, ...x.copiador];
       return {
@@ -76,6 +79,7 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
         direccion: x.broker.direccion, cantidad: x.broker.quantity, instrumento: x.broker.instrumentos.join(' + '),
         resultadoCentavos: x.resultadoBrokerEnCentavos, resultadoNinjaCentavos: resultadoDeNinja(brokers),
         saldoDespuesCentavos: centavos(brokers.at(-1)!.saldoFinal),
+        repartoAMano: Boolean(x.manual) && JSON.stringify(x.reparto) !== JSON.stringify(repartirExacto(x.resultadoBrokerEnCentavos, x.reparto.map((l) => l.cuenta))),
         brokers: brokers.map(idDeTrade), props: x.props.map(idDeTrade), cuentasSinTrade: x.cuentasSinTrade,
         reparto: x.reparto.map((l) => ({ ...l, identidad: identidadDe(l.cuenta), fase: fases.get(l.cuenta) ?? null })),
       };

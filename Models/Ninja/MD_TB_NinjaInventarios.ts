@@ -26,15 +26,23 @@ export async function insertarInventarios(cliente: pg.Pool | pg.PoolClient, inve
   return rowCount ?? 0;
 }
 
-/** Cada cuenta que mostró el inventario de las PCs de un usuario, con su saldo, desde una fecha. */
-export async function vistasDeCuentas(cliente: pg.Pool | pg.PoolClient, usuarioId: string, desde: string) {
-  const { rows } = await cliente.query<{ cuenta: string; conexion: string; conector_id: string; at: string; saldo: number | null }>(
-    `select c ->> 'accountName' cuenta, c ->> 'connectionName' conexion, i.conector_id,
-            to_char(i.observado_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') at, (c ->> 'cashValue')::float8 saldo
+export type VistaDeCuenta = Readonly<{ cuenta: string; conexion: string; conector_id: string; veces: number; at: string; saldo: number | null }>;
+
+/**
+ * La primera y la última vez que cada PC mostró cada cuenta (dos filas por cuenta y PC), en orden.
+ * Es todo lo que hace falta saber del inventario; traer cada lectura eran cientos de miles de filas.
+ */
+export async function vistasDeCuentas(cliente: pg.Pool | pg.PoolClient, usuarioId: string, desde: string): Promise<VistaDeCuenta[]> {
+  const { rows } = await cliente.query<{ cuenta: string; conexion: string; conector_id: string; veces: number; primera: string; ultima: string; saldo: number | null }>(
+    `select c ->> 'accountName' cuenta, min(c ->> 'connectionName') conexion, i.conector_id, count(*)::int veces,
+            to_char(min(i.observado_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') primera,
+            to_char(max(i.observado_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ultima,
+            (array_agg((c ->> 'cashValue')::float8 order by i.observado_at) filter (where jsonb_typeof(c -> 'cashValue') = 'number'))[1] saldo
        from ninja_inventarios i join conectores pc on pc.id = i.conector_id, jsonb_array_elements(i.cuentas) c
       where pc.usuario_id = $1 and i.observado_at >= $2
-      order by i.observado_at`,
+      group by 1, 3`,
     [usuarioId, desde]
   );
-  return rows;
+  return rows.flatMap(({ primera, ultima, saldo, ...v }) => [{ ...v, at: primera, saldo }, { ...v, at: ultima, saldo }])
+    .sort((a, b) => a.at.localeCompare(b.at));
 }
