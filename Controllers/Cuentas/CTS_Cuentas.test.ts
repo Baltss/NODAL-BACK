@@ -55,7 +55,7 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
     const r = await pedir('');
     expect(r).toMatchObject({ status: 200, partidaAt: '2026-12-01T03:00:00.000Z' });
     expect(await ver(NUEVA)).toMatchObject({ empresa: 'Lucid', plan: 'Flex', fase: 'Evaluation', tamanoCentavos: 5_000_000, estado: 'viva', saldoCentavos: 4_900_000, pisoCentavos: 4_800_000,
-      faltaConfirmar: null, diasOperados: 1, llevaPrecio: true, precio: null, arrastreCentavos: 30_000,
+      faltaConfirmar: null, diasOperados: 1, llevaPrecio: true, faltaPrecio: true, precio: null, arrastreCentavos: 30_000,
       movimientos: [{ tipo: 'trade', detalle: 'Long 1 NQ 03-27', resultadoCentavos: -100_000, arrastreCentavos: 30_000, saldoCentavos: 4_900_000 }] });
     expect(await ver(VIEJA)).toMatchObject({ faltaConfirmar: 'piso', pisoCentavos: 4_890_000, llevaPrecio: false, diasOperados: null });
     expect(r.payouts).toMatchObject([{ cuenta: FUNDED, salioCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, estado: 'pendiente', recibidoCentavos: null }]);
@@ -64,7 +64,7 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
   it('carga el precio, lo corrige y lo suma al arrastre', async () => {
     expect(await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 10_000, origen: 'aporte_trader' })).toMatchObject({ status: 200, ok: true });
     await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 13_415, origen: 'saldo_generado' });
-    expect(await ver(NUEVA)).toMatchObject({ precio: { centavos: 13_415, origen: 'saldo_generado' }, arrastreCentavos: 30_000 - 13_415 });
+    expect(await ver(NUEVA)).toMatchObject({ faltaPrecio: false, precio: { centavos: 13_415, origen: 'saldo_generado' }, arrastreCentavos: 30_000 - 13_415 });
     expect((await db().query(`select count(*)::int n from decisiones where clave = 'precio:${NUEVA}' and anulada_at is null`)).rows[0].n).toBe(1);
   });
 

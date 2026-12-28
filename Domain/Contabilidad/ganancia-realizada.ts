@@ -17,7 +17,7 @@ export type Cadena = Readonly<{
   cuentas: readonly string[];
   /** Viva al punto de partida: sin precio, y su ganancia recupera primero el arrastre heredado. */
   heredada: boolean;
-  /** Comprada después del punto de partida y todavía sin precio cargado. */
+  /** Evaluación comprada después del punto de partida, sin precio cargado. Una funded sin evaluación conocida viene de antes. */
   sinPrecio: boolean;
   cerrada: boolean;
   /** Resultado abierto (flotante) de una cadena viva. */
@@ -72,7 +72,7 @@ export function calcularGananciaRealizada(datos: Readonly<{
         acumulado = 0;
       }
     }
-    cadenas.push({ cuentas: [...nombres], heredada, sinPrecio: !heredada && precio === undefined, cerrada: ultima.estado === 'quemada', acumuladoCentavos: acumulado });
+    cadenas.push({ cuentas: [...nombres], heredada, sinPrecio: !heredada && inicio.programa.fase === 'Evaluation' && precio === undefined, cerrada: ultima.estado === 'quemada', acumuladoCentavos: acumulado });
   }
 
   // El arrastre heredado se recupera con lo realizado por las cadenas heredadas, en orden de fecha.

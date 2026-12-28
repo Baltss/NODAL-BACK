@@ -5,7 +5,7 @@ import { calcularComisionDeMesa, calcularGananciaRealizada } from './ganancia-re
 
 const PARTIDA = { at: '2026-12-01T12:00:00Z', arrastreHeredadoCentavos: 0 };
 const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}) =>
-  ({ cuenta, primeraVezAt: '2026-12-02T12:00:00Z', ultimaVezAt: '2026-12-20T12:00:00Z', estado: 'viva', quemadaAt: null, vieneDe: null, pasoA: null, ...v }) as unknown as VidaDeCuenta;
+  ({ cuenta, programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Evaluation', tamanoCentavos: 5_000_000 }, primeraVezAt: '2026-12-02T12:00:00Z', ultimaVezAt: '2026-12-20T12:00:00Z', estado: 'viva', quemadaAt: null, vieneDe: null, pasoA: null, ...v }) as unknown as VidaDeCuenta;
 const linea = (fecha: string, cuenta: string, centavos: number) =>
   ({ fecha, tipo: 'trade', clave: fecha, cuentaBroker: 'B', resultadoCentavos: centavos, lineas: [{ cuenta, centavos }], saldoDespuesCentavos: 0 }) as MovimientoDelLibro;
 const pago = (cuenta: string, at: string, montoCentavos: number, confirmado = true) =>
@@ -40,6 +40,11 @@ describe('calcularGananciaRealizada', () => {
   it('una cuenta comprada sin precio cargado queda marcada; una heredada no necesita precio', () => {
     const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas: [vida('N'), vida('H', { primeraVezAt: '2026-11-20T12:00:00Z' })], libro: [], payouts: [], precios: sin() });
     expect(r.cadenas.map((c) => [c.cuentas[0], c.heredada, c.sinPrecio])).toEqual([['N', false, true], ['H', true, false]]);
+  });
+
+  it('una funded sin evaluación conocida viene de antes: no se le pide precio', () => {
+    const funded = vida('F', { programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded', tamanoCentavos: 5_000_000 } });
+    expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: sin() }).cadenas[0]).toMatchObject({ sinPrecio: false, heredada: false });
   });
 
   it('lo realizado por heredadas recupera primero el arrastre heredado; al cerrarse la última heredada, el resto se pierde', () => {

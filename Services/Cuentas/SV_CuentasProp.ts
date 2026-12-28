@@ -66,6 +66,7 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
   /** Arrastre abierto de la cadena; si se quemó, con cuánto cerró. Se muestra en su última cuenta. */
   const arrastre = new Map(realizado.cadenas.map((c) => [c.cuentas.at(-1)!, c.cerrada
     ? realizado.eventos.find((e) => e.cadena === c.cuentas[0] && e.tipo === 'quema')?.centavos ?? 0 : c.acumuladoCentavos]));
+  const sinPrecio = new Set(realizado.cadenas.filter((c) => c.sinPrecio).map((c) => c.cuentas[0]));
   const precioDe = (v: VidaDeCuenta) => {
     const d = decision.get(claves.precio(v.cuenta));
     return d?.solucion === 'cargar_precio' ? { centavos: d.datos.precioCentavos!, origen: d.datos.origenFondos! } : null;
@@ -82,7 +83,7 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
         diasOperados: v.diasOperados, identidad: identidadDe(v.cuenta), estado: v.estado, desde: v.primeraVezAt, cerradaAt: v.quemadaAt ?? (v.estado === 'viva' ? null : v.ultimaVezAt),
         saldoCentavos: v.saldoActualCentavos, pisoCentavos: v.pisoCentavos, faltaConfirmar: v.estado === 'viva' ? v.faltaConfirmar : null,
         vieneDe: v.vieneDe, pasoA: v.pasoA, arrastreCentavos: arrastre.get(v.cuenta) ?? null,
-        llevaPrecio: compradas.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null,
+        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null,
         // Lo último arriba; en un mismo instante, la quema después del trade que la causó.
         movimientos: movimientos.get(v.cuenta)!.sort((a, b) => b.at.localeCompare(a.at) || Number(b.tipo === 'quema') - Number(a.tipo === 'quema')),
       };
@@ -97,7 +98,7 @@ export async function cambiarCuentas(usuarioId: string, autorId: string, cambios
     await cliente.query('select 1 from usuarios where id = $1 for no key update', [usuarioId]);
     const { decisiones, estado, compradas } = await cargar(cliente, usuarioId, ahora);
     const r = revisarCambiosDeCuenta(cambios, { cuentas: estado.cuentas, payouts: estado.payouts, compradas, decisiones, periodosCerrados: await periodosCerrados(cliente, usuarioId) }, ahora);
-    if (r.errores.length) throw new ErrorApp(422, 'CAMBIO_INVALIDO', r.errores.join(' '));
+    if (r.errores.length) throw new ErrorApp(422, 'CAMBIO_INVALIDO', r.errores.length > 1 ? `${r.errores[0]} (Y ${r.errores.length - 1} más.)` : r.errores[0]);
     await anularDecisiones(cliente, usuarioId, r.anular);
     for (const d of r.decisiones) await insertarDecision(cliente, usuarioId, autorId, d);
     await cliente.query(`insert into auditoria (usuario_id, accion, objetivo, datos) values ($1, 'cambio_de_cuentas', $2, $3)`, [autorId, r.anular[0], JSON.stringify({ titular: usuarioId, cambios })]);
