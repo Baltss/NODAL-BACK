@@ -26,15 +26,15 @@ export async function insertarInventarios(cliente: pg.Pool | pg.PoolClient, inve
   return rowCount ?? 0;
 }
 
-export type VistaDeCuenta = Readonly<{ cuenta: string; conexion: string; conector_id: string; veces: number; at: string; saldo: number | null }>;
+export type VistaDeCuenta = Readonly<{ cuenta: string; conexion: string; conector_id: string; de: string; veces: number; at: string; saldo: number | null }>;
 
 /**
  * La primera y la última vez que cada PC mostró cada cuenta (dos filas por cuenta y PC), en orden.
  * Es todo lo que hace falta saber del inventario; traer cada lectura eran cientos de miles de filas.
  */
 export async function vistasDeCuentas(cliente: pg.Pool | pg.PoolClient, usuarioId: string, desde: string): Promise<VistaDeCuenta[]> {
-  const { rows } = await cliente.query<{ cuenta: string; conexion: string; conector_id: string; veces: number; primera: string; ultima: string; saldo_primero: number | null; saldo_ultimo: number | null }>(
-    `select c ->> 'accountName' cuenta, (array_agg(c ->> 'connectionName' order by i.observado_at desc))[1] conexion, i.conector_id, count(*)::int veces,
+  const { rows } = await cliente.query<{ cuenta: string; conexion: string; conector_id: string; de: string; veces: number; primera: string; ultima: string; saldo_primero: number | null; saldo_ultimo: number | null }>(
+    `select c ->> 'accountName' cuenta, (array_agg(c ->> 'connectionName' order by i.observado_at desc))[1] conexion, i.conector_id, coalesce(min(pc.identidad_id::text), '') de, count(*)::int veces,
             to_char(min(i.observado_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') primera,
             to_char(max(i.observado_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ultima,
             (array_agg(s.saldo order by i.observado_at) filter (where s.saldo > 0))[1] saldo_primero,

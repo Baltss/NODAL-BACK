@@ -11,7 +11,7 @@ const trade = (cuenta: string, dia: string, saldoInicial: number, saldoFinal: nu
   abiertoAt: `${dia}T15:00:00Z`, planoAt: `${dia}T15:10:00Z`, ultimoEventoAt: `${dia}T15:10:00Z`, asentadoAt: `${dia}T15:10:10Z`,
   estado: 'closed', eventoAperturaId: 1, saldoInicial, saldoFinal, resultado: saldoFinal - saldoInicial, minimoNetLiq: minimo, minimoNetLiqAt: null
 });
-const vista = (cuenta: string, at: string, saldo = 50_000): ObservacionDeInventario => ({ cuenta, at, saldo, conector_id: 'PC', conexion: 'Lucid' });
+const vista = (cuenta: string, at: string, saldo = 50_000): ObservacionDeInventario => ({ cuenta, at, saldo, de: '', conexion: 'Lucid' });
 const unaCuenta = (programa: ProgramaDeCuenta, trades: Trade[], saldoInicial = 50_000) =>
   armarCuentasProp(new Map([['LFE05098109210055', programa]]), trades, [vista('LFE05098109210055', '2026-12-01T12:00:00Z', saldoInicial)])[0];
 
@@ -129,7 +129,7 @@ describe('armarCuentasProp: tamaño, plan y piso confirmado', () => {
 
 describe('armarCuentasProp: cuentas que dejan de aparecer', () => {
   const cuentas = new Map([['A1', LUCID_EVAL], ['A2', LUCID_EVAL], ['B1', LUCID_EVAL]]);
-  const en = (conector_id: string, conexion: string, cuenta: string, at: string) => ({ ...vista(cuenta, at), conector_id, conexion });
+  const en = (de: string, conexion: string, cuenta: string, at: string) => ({ ...vista(cuenta, at), de, conexion });
   const estados = (vistas: ObservacionDeInventario[]) => Object.fromEntries(armarCuentasProp(cuentas, [], vistas).map((v) => [v.cuenta, v.estado]));
 
   it('una PC apagada no hace desaparecer sus cuentas', () => {

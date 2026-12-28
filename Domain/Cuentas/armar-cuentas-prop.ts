@@ -2,8 +2,8 @@ import type { Trade } from '../Trades/armar-trades';
 import { diaDeTrading } from '../Dinero/dia-de-trading';
 import { reglaDePiso, tradeQuemoCuenta, type DatosDePiso } from './reglas-de-piso';
 
-/** Una vez que una PC mostró la cuenta en el inventario de Ninja. */
-export type ObservacionDeInventario = Readonly<{ cuenta: string; at: string; saldo: number | null; conector_id: string; conexion: string }>;
+/** Una vez que Ninja mostró la cuenta. `de`: la identidad dueña de la PC (no la PC: al reinstalar el conector figura como otra). */
+export type ObservacionDeInventario = Readonly<{ cuenta: string; at: string; saldo: number | null; de: string; conexion: string }>;
 
 export type ProgramaDeCuenta = Omit<DatosDePiso, 'saldoInicialCentavos'> & Readonly<{
   /** Saldo con el que la firma entrega la cuenta, si su nombre lo dice. */
@@ -57,20 +57,20 @@ function idPersonal(cuenta: string, programa: ProgramaDeCuenta): string | null {
 }
 
 /**
- * Cuentas que Ninja dejó de mostrar: su conexión, en la misma PC, siguió mostrando otras. Una PC
+ * Cuentas que Ninja dejó de mostrar: su conexión, de la misma identidad, siguió mostrando otras. Una PC
  * apagada o una firma desconectada no dicen nada de sus cuentas.
  */
 function cuentasQueYaNoAparecen(vistas: readonly ObservacionDeInventario[]): ReadonlySet<string> {
-  const ultimaPorPC = new Map<string, ObservacionDeInventario>();
+  const ultimas = new Map<string, ObservacionDeInventario>();
   for (const v of vistas) {
-    const clave = `${v.cuenta} ${v.conector_id}`;
-    if (!ultimaPorPC.has(clave) || ultimaPorPC.get(clave)!.at < v.at) ultimaPorPC.set(clave, v);
+    const clave = `${v.cuenta} ${v.de}`;
+    if (!ultimas.has(clave) || ultimas.get(clave)!.at < v.at) ultimas.set(clave, v);
   }
-  const conexion = (v: ObservacionDeInventario) => `${v.conector_id} ${v.conexion}`;
+  const conexion = (v: ObservacionDeInventario) => `${v.de} ${v.conexion}`;
   const ultimaDeConexion = new Map<string, string>();
-  for (const v of ultimaPorPC.values()) if ((ultimaDeConexion.get(conexion(v)) ?? '') < v.at) ultimaDeConexion.set(conexion(v), v.at);
-  const sigue = new Set([...ultimaPorPC.values()].filter((v) => Date.parse(ultimaDeConexion.get(conexion(v))!) - Date.parse(v.at) <= MARGEN_DE_CARGA_MS).map((v) => v.cuenta));
-  return new Set([...ultimaPorPC.values()].map((v) => v.cuenta).filter((c) => !sigue.has(c)));
+  for (const v of ultimas.values()) if ((ultimaDeConexion.get(conexion(v)) ?? '') < v.at) ultimaDeConexion.set(conexion(v), v.at);
+  const sigue = new Set([...ultimas.values()].filter((v) => Date.parse(ultimaDeConexion.get(conexion(v))!) - Date.parse(v.at) <= MARGEN_DE_CARGA_MS).map((v) => v.cuenta));
+  return new Set([...ultimas.values()].map((v) => v.cuenta).filter((c) => !sigue.has(c)));
 }
 
 /** Vida de una cuenta: piso de cada día, quema y objetivo, recorriendo sus trades en orden. */
