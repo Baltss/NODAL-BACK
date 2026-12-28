@@ -28,7 +28,7 @@ export type VidaDeCuenta = Readonly<{
   saldoInicialCentavos: number;
   saldoActualCentavos: number;
   estado: 'viva' | 'quemada' | 'paso_a_funded' | 'desaparecida';
-  /** El trade que la quemó (hora de cierre). */
+  /** Cierre del trade que la quemó, o la última vez que se la vio si ese trade no llegó. */
   quemadaAt: string | null;
   alcanzoObjetivo: boolean;
   /** Días de trading que operó en esta fase (E1, E2, F1…). null: ya venía operando antes de que la app la viera. */
@@ -74,7 +74,7 @@ function cuentasQueYaNoAparecen(vistas: readonly ObservacionDeInventario[]): Rea
 }
 
 /** Vida de una cuenta: piso de cada día, quema y objetivo, recorriendo sus trades en orden. */
-function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trade[], vistas: readonly ObservacionDeInventario[], confirmado: Confirmado, ahora: Date) {
+function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trade[], vistas: readonly ObservacionDeInventario[], yaNoAparece: boolean, confirmado: Confirmado, ahora: Date) {
   const trades = todos.filter((t) => t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
     .sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
   const saldos = [...vistas.filter((v) => v.saldo).map((v) => ({ at: v.at, saldo: centavos(v.saldo!) })),
@@ -113,14 +113,20 @@ function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trad
     if (!quemadaAt && pisoDeHoy !== null && tradeQuemoCuenta(minimo, cierre, pisoDeHoy)) quemadaAt = trade.planoAt ?? trade.ultimoEventoAt;
     if (programa.fase === 'Evaluation' && regla && cierre >= regla.objetivoCentavos) alcanzoObjetivo = true;
   }
+  const ultimaVezAt = [vistas.at(-1)?.at, trades.at(-1)?.ultimoEventoAt].filter(Boolean).sort().at(-1)!;
+  const saldoActualCentavos = saldos.at(-1)?.saldo ?? saldoInicialCentavos;
+  if (ultimaVezAt) cambiarDeDia(diaDeTrading(ultimaVezAt));
+  // Aunque falten trades, el último saldo alcanza: quedó en el piso y Ninja la dejó de mostrar.
+  const pisoAlFinal = piso();
+  if (!quemadaAt && yaNoAparece && pisoAlFinal !== null && saldoActualCentavos <= pisoAlFinal) quemadaAt = ultimaVezAt;
+  if (programa.fase === 'Evaluation' && regla && saldoActualCentavos >= regla.objetivoCentavos) alcanzoObjetivo = true;
   cambiarDeDia(diaDeTrading(ahora.toISOString()));
   const pisoCentavos = piso();
 
-  const ultimaVezAt = [vistas.at(-1)?.at, trades.at(-1)?.ultimoEventoAt].filter(Boolean).sort().at(-1)!;
   const primeraVezAt = [vistas[0]?.at, trades[0]?.abiertoAt].filter(Boolean).sort()[0]!;
   const pisoSeguro = regla ? nueva || confirmadoAplicado || regla.estaFijo(mejorCierre) : confirmado.piso !== undefined;
   return {
-    cuenta, programa, primeraVezAt, ultimaVezAt, saldoInicialCentavos, saldoActualCentavos: saldos.at(-1)?.saldo ?? saldoInicialCentavos,
+    cuenta, programa, primeraVezAt, ultimaVezAt, saldoInicialCentavos, saldoActualCentavos,
     quemadaAt: quemadaAt ?? (confirmado.quemada ? trades.at(-1)?.planoAt ?? ultimaVezAt : null), alcanzoObjetivo, pisoCentavos,
     diasOperados: nueva ? new Set(trades.map((t) => diaDeTrading(t.planoAt ?? t.abiertoAt))).size : null,
     faltaConfirmar: programa.codigoEmpresa === 'FTMO' && !programa.producto ? 'plan' as const : pisoSeguro ? null : 'piso' as const,
@@ -142,7 +148,7 @@ export function armarCuentasProp(
 ): VidaDeCuenta[] {
   const yaNoAparecen = cuentasQueYaNoAparecen(vistas);
   const vidas = [...cuentas].map(([cuenta, programa]) => vidaDe(cuenta, programa,
-    trades.filter((t) => t.accountName === cuenta), vistas.filter((v) => v.cuenta === cuenta).sort((a, b) => a.at.localeCompare(b.at)), confirmados.get(cuenta) ?? {}, ahora))
+    trades.filter((t) => t.accountName === cuenta), vistas.filter((v) => v.cuenta === cuenta).sort((a, b) => a.at.localeCompare(b.at)), yaNoAparecen.has(cuenta), confirmados.get(cuenta) ?? {}, ahora))
     // Una cuenta de la que Ninja nunca mostró nada no tiene vida que calcular.
     .filter((v) => v.primeraVezAt !== undefined);
 

@@ -141,6 +141,11 @@ describe('armarCuentasProp: cuentas que dejan de aparecer', () => {
       .toEqual({ A1: 'desaparecida', A2: 'viva', B1: 'viva' });
     expect(estados([en('PC', 'Lucid - Leandro', 'A1', '2026-12-18T20:00:00Z'), en('PC', 'Lucid', 'A2', '2026-12-19T20:00:00Z')])).toMatchObject({ A1: 'viva' });
   });
+  it('si desapareció con el saldo en el piso se quemó, aunque su trade no haya llegado (LFE…111, 18/12)', () => {
+    const quedoEn = (saldo: number) => armarCuentasProp(cuentas, [], [vista('A1', '2026-12-18T15:00:00Z'), vista('A1', '2026-12-18T20:00:00Z', saldo), vista('A2', '2026-12-24T20:00:00Z')])[0];
+    expect(quedoEn(47_709.5)).toMatchObject({ estado: 'quemada', quemadaAt: '2026-12-18T20:00:00Z', saldoActualCentavos: 4_770_950 });
+    expect(quedoEn(51_504.5).estado).toBe('desaparecida');
+  });
   it('si otra PC la sigue mostrando, está viva', () => {
     expect(estados([en('PC', 'Lucid', 'A1', '2026-12-18T20:00:00Z'), en('PC', 'Lucid', 'A2', '2026-12-19T20:00:00Z'), en('OTRA', 'Lucid', 'A1', '2026-12-19T21:00:00Z')])).toMatchObject({ A1: 'viva' });
   });
