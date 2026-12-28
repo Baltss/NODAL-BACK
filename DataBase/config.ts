@@ -8,5 +8,5 @@ const requerida = (nombre: string): string => {
 export const config = {
   port: Number(process.env.PORT ?? 8080),
   databaseUrl: () => requerida('DATABASE_URL'),
-  corsOrigins: (process.env.CORS_ORIGINS ?? '').split(',').map((o) => o.trim()).filter(Boolean)
+  googleClientId: () => requerida('GOOGLE_CLIENT_ID')
 };

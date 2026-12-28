@@ -36,5 +36,6 @@ Verificación: `npm run typecheck`, `npm run lint`, `npm test`
 
 ## Railway
 
-Servicio con `DATABASE_URL=${{Postgres.DATABASE_URL}}` y `CORS_ORIGINS`.
+Servicio con `DATABASE_URL=${{Postgres.DATABASE_URL}}` y `GOOGLE_CLIENT_ID` (login con Google). El navegador no llega directo: el
+frontend reenvía `/api` a este servicio, y la sesión viaja en una cookie `HttpOnly`.
 `npm start` aplica las migraciones pendientes y levanta el servidor.

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto';
+import { randomInt } from 'node:crypto';
 import type pg from 'pg';
 import { transaccion } from '../../DataBase/db';
 import { clasificarCuenta } from '../../Domain/Cuentas/clasificar-cuenta';
@@ -9,14 +9,13 @@ import {
   insertarConector, registrarSenal, renovarAcceso
 } from '../../Models/Conector/MD_TB_Conectores';
 import { insertarInventarios } from '../../Models/Ninja/MD_TB_NinjaInventarios';
+import { hashSecreto, nuevoToken } from '../../Security/secretos';
 
 const ACCESO_MS = 10 * 60 * 1000;
 const REFRESH_MS = 90 * 24 * 60 * 60 * 1000;
 const CODIGO_MS = 24 * 60 * 60 * 1000;
 const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-export const hashSecreto = (valor: string) => createHash('sha256').update(valor, 'utf8').digest('hex');
-const token = () => randomBytes(32).toString('base64url');
 const normalizarCodigo = (codigo: string) => codigo.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const versionLimpia = (v: unknown) => (typeof v === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(v.trim()) ? v.trim() : null);
 
@@ -28,8 +27,8 @@ export async function crearCodigoDeEnlace(pool: pg.Pool, usuarioId: string, iden
 }
 
 function sesionNueva(ahora = new Date()) {
-  const accessToken = token();
-  const refreshToken = token();
+  const accessToken = nuevoToken();
+  const refreshToken = nuevoToken();
   return {
     accessToken, refreshToken,
     accessExpiresAt: new Date(ahora.getTime() + ACCESO_MS).toISOString(),

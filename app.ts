@@ -1,17 +1,11 @@
 import express from 'express';
-import cors from 'cors';
 import { config } from './DataBase/config';
 import router from './Routes/routes';
 import { manejarErrores } from './Middlewares/errores';
 
 export const app = express();
 
-app.use(
-  cors({
-    origin: (origen, cb) => cb(null, !origen || config.corsOrigins.includes(origen)),
-    credentials: true
-  })
-);
+// Sin CORS: el navegador llega por el frontend, que reenvía /api (así la cookie de sesión es del mismo sitio).
 app.use(express.json({ limit: '1mb' }));
 app.use(router);
 app.use(manejarErrores);

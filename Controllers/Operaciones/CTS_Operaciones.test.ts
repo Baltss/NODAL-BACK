@@ -1,7 +1,10 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrar } from '../../DataBase/migrar';
+import { COOKIE_DE_SESION } from '../../Middlewares/sesion';
 import { insertarEventos, type NinjaEventoNuevo } from '../../Models/Ninja/MD_TB_NinjaEventos';
+import { insertarSesion } from '../../Models/Usuarios/MD_TB_Usuarios';
+import { hashSecreto } from '../../Security/secretos';
 
 // Necesita una base de prueba vacía: TEST_DATABASE_URL (el servidor la usa como DATABASE_URL).
 const url = process.env.TEST_DATABASE_URL;
@@ -29,8 +32,8 @@ const trade = (pc: string, cuenta: string, dia: string, hhmm: string, direccion:
 describe.skipIf(!url)('Operaciones por HTTP', () => {
   let base = '';
   let server: ReturnType<typeof app.listen>;
-  const pedir = async (ruta: string, body?: unknown, clave = 'secreta') => {
-    const r = await fetch(`${base}/api/operaciones${ruta}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'x-nodal-clave': clave }, body: body ? JSON.stringify(body) : undefined });
+  const pedir = async (ruta: string, body?: unknown) => {
+    const r = await fetch(`${base}/api/operaciones${ruta}`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', cookie: `${COOKIE_DE_SESION}=prueba` }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, ...await r.json() };
   };
   const ver = (periodo = '2026-12') => pedir(`?periodo=${periodo}`);
@@ -38,10 +41,10 @@ describe.skipIf(!url)('Operaciones por HTTP', () => {
   const conciliar = (v: object) => ({ tipo: 'conciliar', brokers: [], props: [], cuentas: [], resultadoCentavos: null, reparto: null, reemplaza: null, ...v });
 
   beforeAll(async () => {
-    Object.assign(process.env, { TITULAR_SIN_LOGIN: 'T@x', CLAVE_SIN_LOGIN: 'secreta' });
     await db().query('drop schema public cascade; create schema public;');
     await migrar(db());
-    await db().query(`insert into usuarios (id, email, nombre, rol) values ('${U}', 't@x', 'T', 'trader')`);
+    await db().query(`insert into usuarios (id, email, nombre, rol, estado) values ('${U}', 't@x', 'T', 'trader', 'activo')`);
+    await insertarSesion(db(), hashSecreto('prueba'), U, '2100-01-01');
     await db().query(`insert into identidades (id, usuario_id, nombre) values ('${PC_ALANIS}', '${U}', 'Alanis')`);
     await db().query(`insert into conectores (id, usuario_id, identidad_id) values ('${PC}', '${U}', null), ('${PC_ALANIS}', '${U}', '${PC_ALANIS}')`);
     await insertarEventos(db(), [
@@ -53,13 +56,6 @@ describe.skipIf(!url)('Operaciones por HTTP', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   afterAll(async () => { server.close(); await db().end(); });
-
-  it('sin la clave correcta no entra; sin configurar, tampoco', async () => {
-    expect(await pedir('', undefined, 'otra')).toMatchObject({ status: 401, ok: false, code: 'SIN_ACCESO' });
-    delete process.env.CLAVE_SIN_LOGIN;
-    expect((await pedir('', undefined, '')).status).toBe(401);
-    process.env.CLAVE_SIN_LOGIN = 'secreta';
-  });
 
   it('devuelve las conciliaciones y el historial del mes, lo último arriba, con la identidad de cada cuenta', async () => {
     const r = await ver();
