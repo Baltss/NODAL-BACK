@@ -7,12 +7,12 @@ import { claves } from './claves';
 /** Cada salida lleva a una acción del trader en la app (o se resuelve sola al vencer el plazo). */
 export type Solucion =
   | 'conciliar' | 'eliminar' | 'confirmar_sin_cobertura' | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'es_un_trade_no_informado' | 'confirmar_payout'
-  | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'cargar_regla_del_programa' | 'confirmar_tipo_de_cuenta'
+  | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'confirmar_plan' | 'confirmar_piso' | 'marcar_quemada' | 'confirmar_tipo_de_cuenta'
   | 'confirmar_punto_de_partida' | 'cargar_precio';
 
 export type Incidencia = Readonly<{
   codigo: 'cobertura_ambigua' | 'sin_cobertura' | 'props_sin_broker' | 'deposito' | 'retiro' | 'payout'
-    | 'bajada_sin_explicar' | 'trade_abierto' | 'pase_sin_funded' | 'sin_regla_de_piso' | 'cuenta_numerica'
+    | 'bajada_sin_explicar' | 'trade_abierto' | 'pase_sin_funded' | 'plan_sin_confirmar' | 'piso_sin_confirmar' | 'cuenta_numerica'
     | 'sin_punto_de_partida' | 'precio_pendiente';
   /** Identifica la incidencia: la decisión del trader la referencia por esta clave. */
   clave: string;
@@ -105,9 +105,12 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
     if (v.estado === 'desaparecida' && v.alcanzoObjetivo && v.programa.fase === 'Evaluation')
       agregar({ codigo: 'pase_sin_funded', clave: claves.pase(v.cuenta), fecha: v.ultimaVezAt, cuenta: v.cuenta,
         mensaje: 'La evaluación llegó al objetivo y desapareció, pero no apareció su cuenta funded.', soluciones: ['indicar_cuenta_funded'] });
-    if (v.sinReglaDePiso)
-      agregar({ codigo: 'sin_regla_de_piso', clave: claves.piso(v.cuenta), fecha: v.primeraVezAt, cuenta: v.cuenta,
-        mensaje: 'No hay regla de piso para este programa: las quemas no se detectan solas.', soluciones: ['cargar_regla_del_programa'] });
+    if (v.estado === 'viva' && v.faltaConfirmar === 'plan')
+      agregar({ codigo: 'plan_sin_confirmar', clave: claves.plan(v.cuenta), fecha: v.primeraVezAt, cuenta: v.cuenta,
+        mensaje: 'Confirmá si es Growth o Pro: tienen pisos distintos.', soluciones: ['confirmar_plan'] });
+    if (v.estado === 'viva' && v.faltaConfirmar === 'piso')
+      agregar({ codigo: 'piso_sin_confirmar', clave: claves.piso(v.cuenta), fecha: v.primeraVezAt, cuenta: v.cuenta,
+        mensaje: v.pisoCentavos === null ? 'Este plan no tiene regla de piso: cargá el que muestra la firma.' : 'La cuenta ya venía operando: confirmá su piso actual.', soluciones: ['confirmar_piso'] });
   }
   for (const cuenta of datos.cuentasNumericas)
     agregar({ codigo: 'cuenta_numerica', clave: claves.numerica(cuenta), fecha: '', cuenta,

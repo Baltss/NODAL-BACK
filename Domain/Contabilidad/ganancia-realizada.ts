@@ -1,6 +1,6 @@
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
-import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+import type { PayoutDecidido } from '../Payouts/detectar-payouts';
 
 /** Lo que el trader declara al empezar: desde cuándo cuenta la app y cuánto arrastre trae. */
 export type PuntoDePartida = Readonly<{ at: string; arrastreHeredadoCentavos: number }>;
@@ -37,7 +37,7 @@ export function calcularGananciaRealizada(datos: Readonly<{
   partida: PuntoDePartida;
   cuentas: readonly VidaDeCuenta[];
   libro: readonly MovimientoDelLibro[];
-  payouts: readonly (PropuestaDePayout & { confirmado: boolean })[];
+  payouts: readonly PayoutDecidido[];
   precios: ReadonlyMap<string, number>;
 }>): { eventos: EventoRealizado[]; cadenas: Cadena[]; arrastrePendienteCentavos: number } {
   const porCuenta = new Map(datos.cuentas.map((c) => [c.cuenta, c]));
@@ -57,7 +57,7 @@ export function calcularGananciaRealizada(datos: Readonly<{
       ...datos.libro.filter((m) => m.fecha > datos.partida.at).flatMap((m) => m.lineas.filter((l) => nombres.has(l.cuenta))
         .map((l) => ({ fecha: m.fecha, orden: ORDEN.linea, tipo: 'linea' as const, centavos: l.centavos }))),
       ...datos.payouts.filter((p) => p.confirmado && nombres.has(p.cuenta) && p.at > datos.partida.at)
-        .map((p) => ({ fecha: p.at, orden: ORDEN.payout, tipo: 'payout' as const, centavos: p.montoCentavos })),
+        .map((p) => ({ fecha: p.at, orden: ORDEN.payout, tipo: 'payout' as const, centavos: p.recibidoCentavos })),
       ...(ultima.estado === 'quemada' && ultima.quemadaAt ? [{ fecha: ultima.quemadaAt, orden: ORDEN.quema, tipo: 'quema' as const, centavos: 0 }] : []),
     ].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
 

@@ -18,6 +18,8 @@ export const claves = {
   eliminado: (tradeId: string) => `eliminado:${tradeId}`,
   pase: (cuenta: string) => `pase:${cuenta}`,
   piso: (cuenta: string) => `piso:${cuenta}`,
+  plan: (cuenta: string) => `plan:${cuenta}`,
+  quema: (cuenta: string) => `quema:${cuenta}`,
   numerica: (cuenta: string) => `numerica:${cuenta}`,
   partida: 'punto_de_partida',
   precio: (cuenta: string) => `precio:${cuenta}`,

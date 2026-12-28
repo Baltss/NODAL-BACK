@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { CuentaEnInventario } from "./validar-inventario";
-import { clasificarCuenta, tieneReglaDeRiesgoAprobada } from "./clasificar-cuenta";
+import { clasificarCuenta } from "./clasificar-cuenta";
 
 function cuenta(accountName: string, connectionName = "Ninja"): CuentaEnInventario {
   return {
@@ -14,7 +14,7 @@ function cuenta(accountName: string, connectionName = "Ninja"): CuentaEnInventar
 describe("classifyNinjaAccount", () => {
   it("reconoce una cuenta Lucid Flex de evaluación y sugiere la fecha argentina", () => {
     expect(clasificarCuenta(cuenta("LFE05088021070001", "Lucid"), "2026-08-27T01:30:00Z")).toEqual({
-      accountName: "LFE05088021070001", tamanoEnCentavos: 5_000_000, empresa: "Lucid", codigoEmpresa: "LUCID", connectionName: "Lucid",
+      accountName: "LFE05088021070001", tamanoEnCentavos: null, empresa: "Lucid", codigoEmpresa: "LUCID", connectionName: "Lucid",
       vistaPrimeraVezAt: "2026-08-27T01:30:00Z", fase: "Evaluation", producto: "Flex", fechaCompraSugerida: "2026-08-26", type: "prop",
     });
   });
@@ -32,15 +32,15 @@ describe("classifyNinjaAccount", () => {
     ["TOPX577166", "Topstep", "TOPSTEP", "Live", null],
     ["FFF396922", "Funded Futures Family", "FFF", "Evaluation", "Prime 50K"],
     ["FFFUNDED922746", "Funded Futures Family", "FFF", "Funded", "Prime 50K"],
-    ["FTMO157754", "FTMO", "FTMO", "Evaluation", "Growth"],
-    ["FTMO384610", "FTMO", "FTMO", "Evaluation", "Growth"],
-    ["FTMO314114", "FTMO", "FTMO", "Evaluation", "Growth"],
+    ["FTMO157754", "FTMO", "FTMO", "Evaluation", null],
+    ["FTMO384610", "FTMO", "FTMO", "Evaluation", null],
+    ["FTMO314114", "FTMO", "FTMO", "Evaluation", null],
     ["TDFYSL50123456", "Tradeify", "TRADEFY", "Evaluation", "Select"],
     ["FTDFYSLX50123456", "Tradeify", "TRADEFY", "Funded", "Select Flex"],
     ["TAKEPROFIT123456", "Take Profit Trader", "TPT", "Evaluation", null],
     ["TAKEPROFITPRO123456", "Take Profit Trader", "TPT", "Funded", "PRO"],
   ] as const)("clasifica %s sin confundir prefijos solapados", (name, empresa, codigoEmpresa, fase, producto) => {
-    expect(clasificarCuenta(cuenta(name), "2026-08-26T12:00:00Z")).toMatchObject({ tamanoEnCentavos: 5_000_000, empresa, codigoEmpresa, fase, producto, type: "prop" });
+    expect(clasificarCuenta(cuenta(name), "2026-08-26T12:00:00Z")).toMatchObject({ empresa, codigoEmpresa, fase, producto, type: "prop" });
   });
 
   it("reconoce las evaluaciones Tradeify de 25K usadas en el inicio simplificado", () => {
@@ -52,6 +52,11 @@ describe("classifyNinjaAccount", () => {
       producto: "Select",
       type: "prop",
     });
+  });
+
+  it("solo toma el tamaño del nombre cuando el nombre lo dice", () => {
+    const tamano = (name: string) => clasificarCuenta(cuenta(name), "2026-08-26T12:00:00Z").tamanoEnCentavos;
+    expect(["TDFYSL50123456", "FTDFYSLX25123456", "50KTC-V2-577166-1", "LFE05088021070001", "FTMO157754"].map(tamano)).toEqual([5_000_000, 2_500_000, 5_000_000, null, null]);
   });
 
   it("no inventa clasificación para nomenclaturas ambiguas o no confirmadas", () => {
@@ -75,19 +80,6 @@ describe("classifyNinjaAccount", () => {
     expect(clasificarCuenta(cuenta("FFFUNDEDABCDEF"), "2026-08-26T12:00:00Z").type).toBe("unknown");
     expect(clasificarCuenta(cuenta("FTMO-157754"), "2026-08-26T12:00:00Z").type).toBe("unknown");
     expect(clasificarCuenta(cuenta("XFTMO157754"), "2026-08-26T12:00:00Z").type).toBe("unknown");
-  });
-
-  it("detecta la nomenclatura aprobada como FTMO Futures Growth 50K", () => {
-    const detected = clasificarCuenta(cuenta("FTMO157754", "FTMO NinjaTrader"), "2026-09-21T12:00:00Z");
-    expect(detected).toMatchObject({
-      tamanoEnCentavos: 5_000_000,
-      empresa: "FTMO",
-      codigoEmpresa: "FTMO",
-      fase: "Evaluation",
-      producto: "Growth",
-      type: "prop",
-    });
-    expect(tieneReglaDeRiesgoAprobada(detected)).toBe(true);
   });
 
   it("las evaluaciones MFF con prefijo MFFUEVREOD (cuentas de Lorena) son prop", () => {

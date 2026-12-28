@@ -1,6 +1,7 @@
 import type pg from 'pg';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesAlLibro, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { calcularGananciaRealizada } from '../../Domain/Contabilidad/ganancia-realizada';
+import type { ObservacionDeInventario } from '../../Domain/Cuentas/armar-cuentas-prop';
 import { detectarMovimientosDeDinero } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
 import { armarIncidencias } from '../../Domain/Incidencias/armar-incidencias';
 import { armarLibro } from '../../Domain/Libro/armar-libro';
@@ -14,21 +15,19 @@ import { decisionesVigentes } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { armarCoberturas } from '../Coberturas/SV_Coberturas';
 import { armarCuentasDelTitular } from '../Cuentas/SV_Cuentas';
 
-type Vista = { cuenta: string; conexion: string; at: string; saldo: number | null };
-
 /**
  * Todo lo que el sistema sabe de un titular, calculado desde los datos crudos de Ninja:
  * trades, coberturas, libro, movimientos de dinero, cuentas prop, payouts, incidencias y el resumen del período.
  * Nada de esto se guarda: se recalcula siempre con las mismas reglas.
  */
-export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conector_id?: string })[], vistas: readonly Vista[], decisiones: readonly Decision[] = [], ahora = new Date()) {
+export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conector_id?: string })[], vistas: readonly ObservacionDeInventario[], decisiones: readonly Decision[] = [], ahora = new Date()) {
   const confirmados = tiposConfirmados(decisiones);
   const { coberturas, propsSinBroker, abiertos, trades, eliminados } = armarCoberturas(filas, ahora, decisiones);
   const cuentasBroker = [...new Set(trades.filter((t) => t.rol === 'broker').map((t) => t.accountName))];
   // El dinero y los payouts miran todos los trades, también los eliminados: su plata se movió de verdad
   // y no tiene que aparecer como un depósito o un payout.
   const dinero = cuentasBroker.flatMap((cuenta) => detectarMovimientosDeDinero(cuenta, trades, filas));
-  const cuentas = aplicarDecisionesALasCuentas(armarCuentasDelTitular(trades.filter((t) => !eliminados.has(t)), vistas), decisiones);
+  const cuentas = armarCuentasDelTitular(trades.filter((t) => !eliminados.has(t)), vistas, decisiones, ahora);
   const payouts = cuentas.filter((c) => c.programa.fase === 'Funded')
     .flatMap((c) => detectarPayouts(c.cuenta, c.primeraVezAt, trades, filas));
   const partida = puntoDePartida(decisiones);
@@ -40,7 +39,7 @@ export function armarEstadoDelTitular(filas: readonly (FilaTelemetria & { conect
     : { eventos: [], cadenas: [], arrastrePendienteCentavos: 0 };
   const sinPrecio = new Set(realizado.cadenas.filter((c) => c.sinPrecio).map((c) => c.cuentas[0]));
   return {
-    trades, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro, partida, realizado,
+    trades, eliminados, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro, partida, realizado,
     resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, { libro, cuentas, payouts: payoutsDecididos, partida, realizado }),
     incidencias: resolverIncidencias(armarIncidencias({ coberturas, propsSinBroker, dinero, cuentas, payouts, abiertos,
       cuentasNumericas: cuentasBroker.filter((c) => !confirmados.has(c)), partidaAt: partida?.at ?? null,

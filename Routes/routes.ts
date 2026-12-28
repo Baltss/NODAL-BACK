@@ -5,6 +5,7 @@ import {
 } from '../Controllers/Conector/CTS_Conector';
 import { CambiarOperaciones_CTS, OBR_Operaciones_CTS } from '../Controllers/Operaciones/CTS_Operaciones';
 import { Entrar_CTS, OBR_Sesion_CTS, Salir_CTS } from '../Controllers/Sesion/CTS_Sesion';
+import { CambiarCuentas_CTS, OBR_Cuentas_CTS } from '../Controllers/Cuentas/CTS_Cuentas';
 import { exigirConector } from '../Middlewares/conector';
 import { exigirSesion } from '../Middlewares/sesion';
 
@@ -29,5 +30,7 @@ router.delete('/api/sesion', Salir_CTS);
 // Aplicación.
 router.get('/api/operaciones', exigirSesion, OBR_Operaciones_CTS);
 router.post('/api/operaciones/cambios', exigirSesion, CambiarOperaciones_CTS);
+router.get('/api/cuentas', exigirSesion, OBR_Cuentas_CTS);
+router.post('/api/cuentas/cambios', exigirSesion, CambiarCuentas_CTS);
 
 export default router;

@@ -1,10 +1,10 @@
-import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
+import type { Confirmado, VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
 import type { LineaDelLibro } from '../Libro/repartir-resultado';
 import type { PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import { claves } from '../Incidencias/claves';
-import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+import type { PayoutDecidido, PropuestaDePayout } from '../Payouts/detectar-payouts';
 
 /** Lo que el trader resolvió a mano. `clave` apunta a la incidencia (y al movimiento del libro). */
 export type Decision = Readonly<{
@@ -28,7 +28,13 @@ export type Decision = Readonly<{
     /** cargar_precio */
     precioCentavos?: number;
     origenFondos?: 'aporte_trader' | 'saldo_generado';
-    /** confirmar_punto_de_partida: el momento lo pone el servidor, no el cliente. */
+    /** confirmar_payout: lo que llegó, ya descontado el porcentaje de la firma y las comisiones. */
+    recibidoCentavos?: number;
+    /** confirmar_plan (FTMO) */
+    plan?: 'Growth' | 'Pro';
+    /** confirmar_piso: el que muestra la firma; `at` lo pone el servidor. */
+    pisoCentavos?: number;
+    /** confirmar_punto_de_partida y confirmar_piso: el momento lo pone el servidor, no el cliente. */
     at?: string;
     arrastreHeredadoCentavos?: number;
   }>;
@@ -50,8 +56,8 @@ export function resolverIncidencias(incidencias: readonly Incidencia[], decision
   return incidencias.map((i) => ({ ...i, estado: decididas.has(i.clave) ? 'resuelta' as const : i.estado, decision: decididas.get(i.clave) ?? null }));
 }
 
-/** Cambian qué trades cuentan: tienen su propia revisión de conflictos (Services/Operaciones). */
-export const DE_OPERACIONES: ReadonlySet<Solucion> = new Set<Solucion>(['conciliar', 'eliminar', 'cerrar_trade']);
+/** Tienen su propia revisión: los trades en Services/Operaciones y las cuentas en Services/Cuentas. */
+const CON_REVISION_PROPIA: ReadonlySet<Solucion> = new Set<Solucion>(['conciliar', 'eliminar', 'cerrar_trade', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada']);
 
 /** Valida una decisión contra la incidencia vigente: solo se acepta una salida que la incidencia ofrece. */
 export function validarDecision(incidencias: readonly Incidencia[], decision: Decision): string | null {
@@ -59,7 +65,7 @@ export function validarDecision(incidencias: readonly Incidencia[], decision: De
   if (!incidencia) return 'No existe esa incidencia (puede que ya se haya resuelto).';
   if (!incidencia.soluciones.includes(decision.solucion)) return 'Esa solución no corresponde a esta incidencia.';
   if (!decision.motivo.trim()) return 'Falta el motivo.';
-  if (DE_OPERACIONES.has(decision.solucion)) return 'Los trades se corrigen desde Operaciones.';
+  if (CON_REVISION_PROPIA.has(decision.solucion)) return 'Eso se corrige desde Operaciones o Cuentas prop.';
   if (decision.solucion === 'indicar_cuenta_funded' && !decision.datos.funded) return 'Indicá la cuenta funded.';
   if (decision.solucion === 'confirmar_tipo_de_cuenta' && !decision.datos.tipo) return 'Indicá si la cuenta es broker o prop.';
   const centavos = (v: number | undefined) => Number.isSafeInteger(v) && v! >= 0;
@@ -85,11 +91,26 @@ export function tiposConfirmados(decisiones: readonly Decision[]): ReadonlyMap<s
     .map((d) => [d.clave.replace(/^numerica:/, ''), d.datos.tipo!]));
 }
 
+/** Lo que el trader confirmó de cada cuenta: su plan, su piso o que se quemó. */
+export function confirmadoDeCadaCuenta(decisiones: readonly Decision[]): ReadonlyMap<string, Confirmado> {
+  const por = new Map<string, Confirmado>();
+  for (const { solucion, clave, datos } of decisiones) {
+    const v: Confirmado | null = solucion === 'confirmar_plan' ? { plan: datos.plan } : solucion === 'confirmar_piso' ? { piso: { at: datos.at!, centavos: datos.pisoCentavos! } }
+      : solucion === 'marcar_quemada' ? { quemada: true } : null;
+    const cuenta = clave.slice(clave.indexOf(':') + 1);
+    if (v) por.set(cuenta, { ...por.get(cuenta), ...v });
+  }
+  return por;
+}
+
 /** Payouts con la decisión del trader: "no es payout" lo saca; "confirmar" lo marca, cumpla o no la regla. */
-export function aplicarDecisionesALosPayouts(payouts: readonly PropuestaDePayout[], decisiones: readonly Decision[]) {
-  const solucion = new Map(decisiones.map((d) => [d.clave, d.solucion]));
-  return payouts.filter((p) => solucion.get(claves.payout(p)) !== 'no_es_payout')
-    .map((p) => ({ ...p, confirmado: solucion.get(claves.payout(p)) === 'confirmar_payout' }));
+export function aplicarDecisionesALosPayouts(payouts: readonly PropuestaDePayout[], decisiones: readonly Decision[]): PayoutDecidido[] {
+  const decision = new Map(decisiones.map((d) => [d.clave, d]));
+  return payouts.flatMap((p) => {
+    const d = decision.get(claves.payout(p));
+    return d?.solucion === 'no_es_payout' ? []
+      : [{ ...p, confirmado: d?.solucion === 'confirmar_payout', recibidoCentavos: d?.datos.recibidoCentavos ?? p.montoCentavos }];
+  });
 }
 
 /** El punto de partida del titular, si ya lo hizo. */

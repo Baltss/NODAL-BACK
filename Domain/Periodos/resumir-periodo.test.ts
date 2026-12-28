@@ -23,11 +23,11 @@ describe('resumirPeriodo', () => {
 
   it('cuenta payouts confirmados y pendientes del período; una bajada sin la regla solo cuenta si el trader la confirmó', () => {
     const payouts = [
-      { cuenta: 'A', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: true },
-      { cuenta: 'B', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: false },
-      { cuenta: 'C', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 1, cumpleRegla: false, confirmado: false },
-      { cuenta: 'E', at: '2026-12-02T13:00:00Z', montoCentavos: 150_000, diasGanadores: 1, cumpleRegla: false, confirmado: true },
-      { cuenta: 'D', at: '2027-01-05T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: false },
+      { cuenta: 'A', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: true },
+      { cuenta: 'B', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: false },
+      { cuenta: 'C', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 1, cumpleRegla: false, confirmado: false },
+      { cuenta: 'E', at: '2026-12-02T13:00:00Z', montoCentavos: 150_000, recibidoCentavos: 150_000, diasGanadores: 1, cumpleRegla: false, confirmado: true },
+      { cuenta: 'D', at: '2027-01-05T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: false },
     ];
     expect(resumirPeriodo('2026-12', { libro: [], cuentas: [], payouts })).toMatchObject({ payoutsConfirmados: 2, payoutsConfirmadosCentavos: 350_000, payoutsPendientes: 1 });
   });

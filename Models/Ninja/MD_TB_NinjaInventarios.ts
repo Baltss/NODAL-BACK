@@ -33,16 +33,18 @@ export type VistaDeCuenta = Readonly<{ cuenta: string; conexion: string; conecto
  * Es todo lo que hace falta saber del inventario; traer cada lectura eran cientos de miles de filas.
  */
 export async function vistasDeCuentas(cliente: pg.Pool | pg.PoolClient, usuarioId: string, desde: string): Promise<VistaDeCuenta[]> {
-  const { rows } = await cliente.query<{ cuenta: string; conexion: string; conector_id: string; veces: number; primera: string; ultima: string; saldo: number | null }>(
-    `select c ->> 'accountName' cuenta, min(c ->> 'connectionName') conexion, i.conector_id, count(*)::int veces,
+  const { rows } = await cliente.query<{ cuenta: string; conexion: string; conector_id: string; veces: number; primera: string; ultima: string; saldo_primero: number | null; saldo_ultimo: number | null }>(
+    `select c ->> 'accountName' cuenta, (array_agg(c ->> 'connectionName' order by i.observado_at desc))[1] conexion, i.conector_id, count(*)::int veces,
             to_char(min(i.observado_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') primera,
             to_char(max(i.observado_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') ultima,
-            (array_agg((c ->> 'cashValue')::float8 order by i.observado_at) filter (where jsonb_typeof(c -> 'cashValue') = 'number'))[1] saldo
-       from ninja_inventarios i join conectores pc on pc.id = i.conector_id, jsonb_array_elements(i.cuentas) c
+            (array_agg(s.saldo order by i.observado_at) filter (where s.saldo > 0))[1] saldo_primero,
+            (array_agg(s.saldo order by i.observado_at desc) filter (where s.saldo > 0))[1] saldo_ultimo
+       from ninja_inventarios i join conectores pc on pc.id = i.conector_id, jsonb_array_elements(i.cuentas) c,
+            lateral (select case when jsonb_typeof(c -> 'cashValue') = 'number' then (c ->> 'cashValue')::float8 end saldo) s
       where pc.usuario_id = $1 and i.observado_at >= $2
       group by 1, 3`,
     [usuarioId, desde]
   );
-  return rows.flatMap(({ primera, ultima, saldo, ...v }) => [{ ...v, at: primera, saldo }, { ...v, at: ultima, saldo }])
+  return rows.flatMap(({ primera, ultima, saldo_primero, saldo_ultimo, ...v }) => [{ ...v, at: primera, saldo: saldo_primero }, { ...v, at: ultima, saldo: saldo_ultimo }])
     .sort((a, b) => a.at.localeCompare(b.at));
 }

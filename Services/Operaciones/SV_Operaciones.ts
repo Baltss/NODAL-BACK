@@ -2,7 +2,7 @@ import type pg from 'pg';
 import { cierreDe, conciliar, resultadoDeNinja, type Conciliacion } from '../../Domain/Cobertura/conciliar-a-mano';
 import type { TradeClasificado } from '../../Domain/Cobertura/emparejar-broker-y-props';
 import { revisarCambio, UNA_HORA_MS, type Cambio } from '../../Domain/Cobertura/revisar-cambio';
-import { aplicarDecisionesALasCuentas, puntoDePartida } from '../../Domain/Decisiones/aplicar-decisiones';
+import { puntoDePartida } from '../../Domain/Decisiones/aplicar-decisiones';
 import { claves, idDeTrade } from '../../Domain/Incidencias/claves';
 import { repartirExacto } from '../../Domain/Libro/repartir-resultado';
 import { periodoDe } from '../../Domain/Periodos/periodo';
@@ -14,7 +14,7 @@ import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
 import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { vistasDeCuentas } from '../../Models/Ninja/MD_TB_NinjaInventarios';
 import { clasificarTrades } from '../Coberturas/SV_Coberturas';
-import { armarCuentasDelTitular } from '../Cuentas/SV_Cuentas';
+import { armarCuentasDelTitular, identidadDeCadaCuenta } from '../Cuentas/SV_Cuentas';
 
 // shortcut: lee toda la historia del titular en cada pedido (unos segundos por mes de datos);
 // cuando moleste, guardar los trades ya cerrados y leer solo lo nuevo.
@@ -27,7 +27,7 @@ async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, ahora
   const filas = await eventosDeUsuario(cliente, usuarioId, DESDE);
   const vistas = await vistasDeCuentas(cliente, usuarioId, DESDE);
   const trades = clasificarTrades(filas, ahora, decisiones);
-  const cuentas = (c: Conciliacion) => aplicarDecisionesALasCuentas(armarCuentasDelTitular(c.trades.filter((t) => !c.eliminados.has(t)), vistas), decisiones)
+  const cuentas = (c: Conciliacion) => armarCuentasDelTitular(c.trades.filter((t) => !c.eliminados.has(t)), vistas, decisiones, ahora)
     .map((v) => ({ ...v, cerradaAt: v.quemadaAt ?? (v.estado === 'viva' ? null : v.ultimaVezAt) }));
   return { decisiones, trades, vistas, cuentas };
 }
@@ -42,17 +42,7 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
   const cuenta = (t: TradeClasificado) => partidaAt === null || cierreDe(t) > partidaAt;
   const delMes = (t: TradeClasificado) => cuenta(t) && periodoDe(cierreDe(t)) === periodo;
 
-  // La identidad de una cuenta es la de la PC que más veces la mostró.
-  const veces = new Map<string, Map<string, number>>();
-  const contar = (numero: string, pc: string, cuantas = 1) => {
-    const porPC = veces.get(numero) ?? veces.set(numero, new Map()).get(numero)!;
-    const id = identidades.get(pc)?.id ?? '';
-    porPC.set(id, (porPC.get(id) ?? 0) + cuantas);
-  };
-  vistas.forEach((v) => contar(v.cuenta, v.conector_id, v.veces));
-  trades.forEach((t) => { if (!veces.has(t.accountName)) t.pcs?.forEach((pc) => contar(t.accountName, pc)); });
-  const porId = new Map([...identidades.values()].map((i) => [i.id, i]));
-  const identidadDe = (numero: string) => porId.get([...(veces.get(numero) ?? [])].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '') ?? null;
+  const identidadDe = identidadDeCadaCuenta(vistas, trades, identidades);
 
   const vidas = cuentas(c);
   const fases = new Map(vidas.map((v) => [v.cuenta, v.programa.fase]));

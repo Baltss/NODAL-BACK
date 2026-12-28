@@ -1,7 +1,7 @@
 import { calcularComisionDeMesa, type Cadena, type EventoRealizado, type PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
-import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+import type { PayoutDecidido } from '../Payouts/detectar-payouts';
 import { periodoDe } from './periodo';
 
 export type ResumenDelPeriodo = Readonly<{
@@ -12,6 +12,7 @@ export type ResumenDelPeriodo = Readonly<{
   retirosCentavos: number;
   saldoFinalBrokerCentavos: number;
   payoutsConfirmados: number;
+  /** Lo recibido, no lo que salió de las cuentas. */
   payoutsConfirmadosCentavos: number;
   payoutsPendientes: number;
   cuentasCompradas: number;
@@ -41,7 +42,7 @@ const TRADES = new Set<MovimientoDelLibro['tipo']>(['trade', 'sin_cobertura', 'c
 export function resumirPeriodo(periodo: string, datos: Readonly<{
   libro: readonly MovimientoDelLibro[];
   cuentas: readonly VidaDeCuenta[];
-  payouts: readonly (PropuestaDePayout & { confirmado: boolean })[];
+  payouts: readonly PayoutDecidido[];
   partida?: PuntoDePartida | null;
   realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
 }>): ResumenDelPeriodo {
@@ -68,7 +69,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
     retirosCentavos: delLibro((m) => m.tipo === 'retiro'),
     saldoFinalBrokerCentavos: enPeriodo.at(-1)?.saldoDespuesCentavos ?? saldoInicial,
     payoutsConfirmados: confirmados.length,
-    payoutsConfirmadosCentavos: suma(confirmados, (p) => p.montoCentavos),
+    payoutsConfirmadosCentavos: suma(confirmados, (p) => p.recibidoCentavos),
     payoutsPendientes: delPeriodo.filter((p) => !p.confirmado && p.cumpleRegla).length,
     // Las vivas al punto de partida son heredadas, no compras.
     cuentasCompradas: cuentas.filter((c) => c.programa.fase === 'Evaluation' && periodoDe(c.primeraVezAt) === periodo

@@ -1,12 +1,22 @@
 import type { Trade } from '../Trades/armar-trades';
 import { diaDeTrading } from '../Dinero/dia-de-trading';
-import { objetivoDeEvaluacionCentavos, pisoDelDia, tradeQuemoCuenta, type DatosDePiso } from './reglas-de-piso';
+import { reglaDePiso, tradeQuemoCuenta, type DatosDePiso } from './reglas-de-piso';
 
-export type ObservacionDeInventario = Readonly<{ cuenta: string; at: string; saldo: number | null }>;
+/** Una vez que una PC mostró la cuenta en el inventario de Ninja. */
+export type ObservacionDeInventario = Readonly<{ cuenta: string; at: string; saldo: number | null; conector_id: string; conexion: string }>;
 
 export type ProgramaDeCuenta = Omit<DatosDePiso, 'saldoInicialCentavos'> & Readonly<{
-  /** Saldo con el que la firma entrega la cuenta (sale del programa, por su nombre). null si no se conoce. */
-  tamanoCentavos?: number | null;
+  /** Saldo con el que la firma entrega la cuenta, si su nombre lo dice. */
+  tamanoCentavos: number | null;
+}>;
+
+/** Lo que el trader confirmó de una cuenta porque la app no lo puede saber. */
+export type Confirmado = Readonly<{
+  /** FTMO: Growth o Pro. */
+  plan?: string;
+  /** Piso que mostraba la firma en ese momento; desde ahí lo sigue la app. */
+  piso?: Readonly<{ at: string; centavos: number }>;
+  quemada?: boolean;
 }>;
 
 export type VidaDeCuenta = Readonly<{
@@ -21,14 +31,23 @@ export type VidaDeCuenta = Readonly<{
   /** El trade que la quemó (hora de cierre). */
   quemadaAt: string | null;
   alcanzoObjetivo: boolean;
-  /** Si el programa no tiene regla de piso, la quema no se puede decidir sola. */
-  sinReglaDePiso: boolean;
+  /** Días de trading que operó en esta fase (E1, E2, F1…). null: ya venía operando antes de que la app la viera. */
+  diasOperados: number | null;
+  /** Piso de hoy. null: su plan no tiene regla y nadie lo confirmó. */
+  pisoCentavos: number | null;
+  /** Qué falta para calcular el piso exacto: el plan, o el piso actual de una cuenta con historia previa. */
+  faltaConfirmar: 'plan' | 'piso' | null;
   /** Evaluación de la que viene (funded) o funded a la que pasó (evaluación). */
   vieneDe: string | null;
   pasoA: string | null;
 }>;
 
 const centavos = (valor: number) => Math.round(valor * 100);
+/** Tamaños que venden las firmas. Una cuenta se quema mucho antes de quedar más cerca de otro. */
+const TAMANOS = [2_500_000, 5_000_000, 10_000_000, 15_000_000];
+const tamanoMasCercano = (saldo: number) => TAMANOS.reduce((a, b) => Math.abs(b - saldo) < Math.abs(a - saldo) ? b : a);
+/** Al conectar, Ninja carga las cuentas de a una: una lectura a medias no significa que falten. */
+const MARGEN_DE_CARGA_MS = 60_000;
 
 /** Id personal de la cuenta en las firmas que lo tienen (Lucid, MFF): los dígitos menos la secuencia final. */
 function idPersonal(cuenta: string, programa: ProgramaDeCuenta): string | null {
@@ -37,39 +56,75 @@ function idPersonal(cuenta: string, programa: ProgramaDeCuenta): string | null {
   return digitos.length > 3 ? digitos.slice(0, -3) : null;
 }
 
-/** Vida de una cuenta: piso de cada día, quema y objetivo, recorriendo sus trades en orden. */
-function vidaDe(cuenta: string, programa: ProgramaDeCuenta, trades: readonly Trade[], vistas: readonly ObservacionDeInventario[], ultimoInventarioAt: string) {
-  const ordenados = [...trades].filter((t) => t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
-    .sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
-  const primeraVista = vistas.find((v) => v.saldo !== null);
-  // El saldo inicial es el del programa: una cuenta comprada antes de empezar a observarla ya no muestra el inicial.
-  const saldoInicialCentavos = programa.tamanoCentavos ?? centavos(primeraVista?.saldo ?? ordenados[0]?.saldoInicial ?? 0);
-  const datos = { ...programa, saldoInicialCentavos };
-  const sinReglaDePiso = pisoDelDia(datos, saldoInicialCentavos) === null;
-  const objetivo = objetivoDeEvaluacionCentavos(datos);
+/**
+ * Cuentas que Ninja dejó de mostrar: su conexión, en la misma PC, siguió mostrando otras. Una PC
+ * apagada o una firma desconectada no dicen nada de sus cuentas.
+ */
+function cuentasQueYaNoAparecen(vistas: readonly ObservacionDeInventario[]): ReadonlySet<string> {
+  const ultimaPorPC = new Map<string, ObservacionDeInventario>();
+  for (const v of vistas) {
+    const clave = `${v.cuenta} ${v.conector_id}`;
+    if (!ultimaPorPC.has(clave) || ultimaPorPC.get(clave)!.at < v.at) ultimaPorPC.set(clave, v);
+  }
+  const conexion = (v: ObservacionDeInventario) => `${v.conector_id} ${v.conexion}`;
+  const ultimaDeConexion = new Map<string, string>();
+  for (const v of ultimaPorPC.values()) if ((ultimaDeConexion.get(conexion(v)) ?? '') < v.at) ultimaDeConexion.set(conexion(v), v.at);
+  const sigue = new Set([...ultimaPorPC.values()].filter((v) => Date.parse(ultimaDeConexion.get(conexion(v))!) - Date.parse(v.at) <= MARGEN_DE_CARGA_MS).map((v) => v.cuenta));
+  return new Set([...ultimaPorPC.values()].map((v) => v.cuenta).filter((c) => !sigue.has(c)));
+}
 
-  let maximoCierreAnterior = saldoInicialCentavos;
-  let cierreDelDia: { dia: string; saldo: number } | null = null;
+/** Vida de una cuenta: piso de cada día, quema y objetivo, recorriendo sus trades en orden. */
+function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trade[], vistas: readonly ObservacionDeInventario[], confirmado: Confirmado, ahora: Date) {
+  const trades = todos.filter((t) => t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
+    .sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
+  const saldos = [...vistas.filter((v) => v.saldo).map((v) => ({ at: v.at, saldo: centavos(v.saldo!) })),
+    ...trades.flatMap((t) => [{ at: t.abiertoAt, saldo: centavos(t.saldoInicial!) }, { at: t.planoAt ?? t.ultimoEventoAt, saldo: centavos(t.saldoFinal!) }])]
+    .sort((a, b) => a.at.localeCompare(b.at));
+  const primero = saldos[0];
+  const programa = { ...original, producto: original.producto ?? confirmado.plan ?? null, tamanoCentavos: original.tamanoCentavos ?? (primero ? tamanoMasCercano(primero.saldo) : null) };
+  const saldoInicialCentavos = programa.tamanoCentavos ?? 0;
+  const regla = reglaDePiso({ ...programa, saldoInicialCentavos });
+
+  // El primer saldo que se le vio cuenta como cierre de ese día: es lo único que se sabe de antes.
+  const nueva = !primero || primero.saldo === saldoInicialCentavos;
+  let dia = primero ? diaDeTrading(primero.at) : '';
+  let cierre = primero?.saldo ?? saldoInicialCentavos;
+  let mejorCierre = saldoInicialCentavos;
+  let saldoAlEmpezar = cierre;
+  let confirmadoAplicado = false;
+  const cambiarDeDia = (nuevo: string) => {
+    if (nuevo > dia) { mejorCierre = Math.max(mejorCierre, cierre); saldoAlEmpezar = cierre; dia = nuevo; }
+    if (confirmado.piso && regla && !confirmadoAplicado && diaDeTrading(confirmado.piso.at) <= dia) {
+      mejorCierre = Math.max(mejorCierre, confirmado.piso.centavos + regla.drawdownCentavos);
+      confirmadoAplicado = true;
+    }
+  };
+  /** Sin regla, vale el piso que confirmó el trader, quieto. */
+  const piso = () => regla ? regla.pisoDelDia(mejorCierre, saldoAlEmpezar)
+    : confirmado.piso && diaDeTrading(confirmado.piso.at) <= dia ? confirmado.piso.centavos : null;
+
   let quemadaAt: string | null = null;
   let alcanzoObjetivo = false;
-  let saldoActualCentavos = saldoInicialCentavos;
-  for (const trade of ordenados) {
-    const dia = diaDeTrading(trade.planoAt ?? trade.abiertoAt);
-    // Al empezar otro día, el cierre del día anterior puede subir el piso.
-    if (cierreDelDia && cierreDelDia.dia !== dia) maximoCierreAnterior = Math.max(maximoCierreAnterior, cierreDelDia.saldo);
-    const piso = pisoDelDia(datos, maximoCierreAnterior);
-    const cierre = centavos(trade.saldoFinal!);
+  for (const trade of trades) {
+    cambiarDeDia(diaDeTrading(trade.planoAt ?? trade.abiertoAt));
+    cierre = centavos(trade.saldoFinal!);
     const minimo = trade.minimoNetLiq === null ? cierre : Math.min(centavos(trade.minimoNetLiq), cierre);
-    if (!quemadaAt && piso !== null && tradeQuemoCuenta(minimo, cierre, piso)) quemadaAt = trade.planoAt ?? trade.ultimoEventoAt;
-    if (programa.fase === 'Evaluation' && objetivo !== null && cierre >= saldoInicialCentavos + objetivo) alcanzoObjetivo = true;
-    cierreDelDia = { dia, saldo: cierre };
-    saldoActualCentavos = cierre;
+    const pisoDeHoy = piso();
+    if (!quemadaAt && pisoDeHoy !== null && tradeQuemoCuenta(minimo, cierre, pisoDeHoy)) quemadaAt = trade.planoAt ?? trade.ultimoEventoAt;
+    if (programa.fase === 'Evaluation' && regla && cierre >= regla.objetivoCentavos) alcanzoObjetivo = true;
   }
-  const ultimaVezAt = [vistas.at(-1)?.at, ordenados.at(-1)?.ultimoEventoAt].filter(Boolean).sort().at(-1)!;
-  const primeraVezAt = [vistas[0]?.at, ordenados[0]?.abiertoAt].filter(Boolean).sort()[0]!;
-  // Desaparecida: Ninja la dejó de mostrar mientras seguía mostrando otras cuentas.
-  const desaparecida = vistas.length > 0 && vistas.at(-1)!.at < ultimoInventarioAt;
-  return { cuenta, programa, primeraVezAt, ultimaVezAt, saldoInicialCentavos, saldoActualCentavos, quemadaAt, alcanzoObjetivo, sinReglaDePiso, desaparecida };
+  cambiarDeDia(diaDeTrading(ahora.toISOString()));
+  const pisoCentavos = piso();
+
+  const ultimaVezAt = [vistas.at(-1)?.at, trades.at(-1)?.ultimoEventoAt].filter(Boolean).sort().at(-1)!;
+  const primeraVezAt = [vistas[0]?.at, trades[0]?.abiertoAt].filter(Boolean).sort()[0]!;
+  const pisoSeguro = regla ? nueva || confirmadoAplicado || regla.estaFijo(mejorCierre) : confirmado.piso !== undefined;
+  return {
+    cuenta, programa, primeraVezAt, ultimaVezAt, saldoInicialCentavos, saldoActualCentavos: saldos.at(-1)?.saldo ?? saldoInicialCentavos,
+    quemadaAt: quemadaAt ?? (confirmado.quemada ? trades.at(-1)?.planoAt ?? ultimaVezAt : null), alcanzoObjetivo, pisoCentavos,
+    diasOperados: nueva ? new Set(trades.map((t) => diaDeTrading(t.planoAt ?? t.abiertoAt))).size : null,
+    faltaConfirmar: programa.codigoEmpresa === 'FTMO' && !programa.producto ? 'plan' as const : pisoSeguro ? null : 'piso' as const,
+  };
 }
 
 /**
@@ -82,10 +137,12 @@ export function armarCuentasProp(
   cuentas: ReadonlyMap<string, ProgramaDeCuenta>,
   trades: readonly Trade[],
   vistas: readonly ObservacionDeInventario[],
+  confirmados: ReadonlyMap<string, Confirmado> = new Map(),
+  ahora = new Date(),
 ): VidaDeCuenta[] {
-  const ultimoInventarioAt = vistas.map((v) => v.at).sort().at(-1) ?? '';
+  const yaNoAparecen = cuentasQueYaNoAparecen(vistas);
   const vidas = [...cuentas].map(([cuenta, programa]) => vidaDe(cuenta, programa,
-    trades.filter((t) => t.accountName === cuenta), vistas.filter((v) => v.cuenta === cuenta).sort((a, b) => a.at.localeCompare(b.at)), ultimoInventarioAt))
+    trades.filter((t) => t.accountName === cuenta), vistas.filter((v) => v.cuenta === cuenta).sort((a, b) => a.at.localeCompare(b.at)), confirmados.get(cuenta) ?? {}, ahora))
     // Una cuenta de la que Ninja nunca mostró nada no tiene vida que calcular.
     .filter((v) => v.primeraVezAt !== undefined);
 
@@ -94,8 +151,9 @@ export function armarCuentasProp(
   for (const funded of vidas.filter((v) => v.programa.fase === 'Funded').sort((a, b) => a.primeraVezAt.localeCompare(b.primeraVezAt))) {
     const id = idPersonal(funded.cuenta, funded.programa);
     const evaluacion = vidas
-      .filter((v) => v.programa.fase === 'Evaluation' && v.alcanzoObjetivo && v.desaparecida && !v.quemadaAt && !pasoA.has(v.cuenta)
-        && v.programa.codigoEmpresa === funded.programa.codigoEmpresa && v.programa.producto === funded.programa.producto
+      .filter((v) => v.programa.fase === 'Evaluation' && v.alcanzoObjetivo && yaNoAparecen.has(v.cuenta) && !v.quemadaAt && !pasoA.has(v.cuenta)
+        && v.programa.codigoEmpresa === funded.programa.codigoEmpresa && planEnFunded(v.programa) === planEnFunded(funded.programa)
+        && v.saldoInicialCentavos === funded.saldoInicialCentavos
         && idPersonal(v.cuenta, v.programa) === id && v.primeraVezAt < funded.primeraVezAt)
       .sort((a, b) => b.ultimaVezAt.localeCompare(a.ultimaVezAt))[0];
     if (evaluacion) {
@@ -104,10 +162,14 @@ export function armarCuentasProp(
     }
   }
 
-  return vidas.map(({ desaparecida, ...v }) => ({
+  return vidas.map((v) => ({
     ...v,
-    estado: v.quemadaAt ? 'quemada' : pasoA.has(v.cuenta) ? 'paso_a_funded' : desaparecida ? 'desaparecida' : 'viva',
+    estado: v.quemadaAt ? 'quemada' : pasoA.has(v.cuenta) ? 'paso_a_funded' : yaNoAparecen.has(v.cuenta) ? 'desaparecida' : 'viva',
     vieneDe: vieneDe.get(v.cuenta) ?? null,
     pasoA: pasoA.get(v.cuenta) ?? null,
   }));
 }
+
+/** Algunas firmas le cambian el nombre al plan al pasar a Funded. */
+const PLAN_AL_PASAR: Readonly<Record<string, string>> = { 'TRADEFY Select': 'Select Flex', 'TOPSTEP Trading Combine': 'Express', 'TPT null': 'PRO' };
+const planEnFunded = (p: ProgramaDeCuenta) => p.fase === 'Evaluation' ? PLAN_AL_PASAR[`${p.codigoEmpresa} ${p.producto}`] ?? p.producto : p.producto;

@@ -7,7 +7,6 @@ import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Services/Trades/SV_Trades';
 import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
 import { estadoDelTitular } from '../Services/Titular/SV_Titular';
-import { cuentasDeUsuario } from '../Services/Cuentas/SV_Cuentas';
 
 const { values } = parseArgs({
   options: { email: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' }, cuenta: { type: 'string' }, resumen: { type: 'boolean' }, coberturas: { type: 'boolean' }, libro: { type: 'boolean' }, cuentas: { type: 'boolean' }, incidencias: { type: 'boolean' }, periodo: { type: 'string' } }
@@ -42,10 +41,10 @@ try {
     for (const i of incidencias) porCodigo.set(i.codigo, `${incidencias.filter((x) => x.codigo === i.codigo && x.estado === 'abierta').length} abiertas / ${incidencias.filter((x) => x.codigo === i.codigo).length}`);
     console.log(`incidencias: ${[...porCodigo].map(([c, n]) => `${c} ${n}`).join('; ')}; payouts detectados ${payouts.filter((p) => p.cumpleRegla).length}`);
   } else if (values.cuentas) {
-    const vidas = await cuentasDeUsuario(db(), rows[0].id, values.desde, armarTrades(eventos));
-    for (const v of vidas.filter((v) => v.estado !== 'viva' || v.vieneDe || v.sinReglaDePiso))
+    const vidas = (await estadoDelTitular(db(), rows[0].id, values.desde)).cuentas;
+    for (const v of vidas.filter((v) => v.estado !== 'viva' || v.vieneDe || v.faltaConfirmar))
       console.log(['CUENTA', v.cuenta, v.programa.fase, v.estado, `compra ${hora(v.primeraVezAt)}`, v.quemadaAt ? `quemada ${hora(v.quemadaAt)}` : '',
-        v.pasoA ? `pasó a ${v.pasoA}` : '', v.vieneDe ? `viene de ${v.vieneDe}` : '', v.sinReglaDePiso ? 'SIN REGLA DE PISO' : ''].join(' | '));
+        v.pasoA ? `pasó a ${v.pasoA}` : '', v.vieneDe ? `viene de ${v.vieneDe}` : '', `piso ${v.pisoCentavos === null ? '-' : v.pisoCentavos / 100} saldo ${v.saldoActualCentavos / 100}`, v.faltaConfirmar ? `FALTA CONFIRMAR ${v.faltaConfirmar}` : ''].join(' | '));
     const cuenta = (e: string) => vidas.filter((v) => v.estado === e).length;
     console.log(`cuentas: ${vidas.length} (${cuenta('viva')} vivas, ${cuenta('quemada')} quemadas, ${cuenta('paso_a_funded')} pasaron a funded, ${cuenta('desaparecida')} desaparecidas)`);
   } else if (values.libro) {

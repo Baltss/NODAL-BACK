@@ -1,7 +1,6 @@
 /**
- * Piso de quema de una cuenta prop para un día de trading. Lo único que importa es el
- * piso: sale del saldo inicial observado, el drawdown del programa y el máximo saldo de
- * cierre de los días anteriores (drawdown "end of day"). Único lugar que lo calcula.
+ * Piso de quema de una cuenta prop para un día de trading: el mejor saldo de cierre de los
+ * días anteriores menos el drawdown del plan ("end of day"). Único lugar con las reglas de las firmas.
  */
 export type DatosDePiso = Readonly<{
   codigoEmpresa: string;
@@ -10,30 +9,67 @@ export type DatosDePiso = Readonly<{
   saldoInicialCentavos: number;
 }>;
 
-/** Drawdown por saldo inicial. shortcut: solo cuentas de 50.000 tienen regla; sumar otros tamaños acá cuando se confirmen. */
-const DRAWDOWN_POR_SALDO_INICIAL: Readonly<Record<number, number>> = { 5_000_000: 200_000 };
+type Regla = Readonly<{
+  drawdown: number;
+  /** Ganancia para pasar la evaluación. */
+  objetivo: number;
+  /** El piso deja de subir en saldo inicial + tope. null: nunca se fija. */
+  tope: number | null;
+  /** Pérdida máxima en un día, si pasarla quema la cuenta. */
+  perdidaDiaria?: number;
+  /** El piso no sigue a los cierres: salta al tope cuando un cierre llega a saldo inicial + esto. */
+  saltaEn?: number;
+}>;
 
-/** Objetivo de ganancia de una evaluación, sobre el saldo inicial. */
-export function objetivoDeEvaluacionCentavos(cuenta: DatosDePiso): number | null {
-  if (!DRAWDOWN_POR_SALDO_INICIAL[cuenta.saldoInicialCentavos]) return null;
-  return cuenta.codigoEmpresa === 'FTMO' ? 300_000 : 300_100;
+/** En dólares, por firma, plan y tamaño (en miles). Un plan que no está acá no tiene regla: se le pide el piso al trader. */
+const REGLAS: Readonly<Record<string, Regla>> = {
+  'LUCID Flex 25': { drawdown: 1_000, objetivo: 1_250, tope: 100 },
+  'LUCID Flex 50': { drawdown: 2_000, objetivo: 3_000, tope: 100 },
+  // Tradeify: en evaluación el piso no se fija. shortcut: en funded también se fija al pedir el primer payout y
+  // acá solo por saldo; sumarlo si aparece un caso.
+  'TRADEFY Select 25': { drawdown: 1_000, objetivo: 1_500, tope: null },
+  'TRADEFY Select 50': { drawdown: 2_000, objetivo: 3_000, tope: null },
+  'TRADEFY Select Flex 25': { drawdown: 1_000, objetivo: 1_500, tope: 100 },
+  'TRADEFY Select Flex 50': { drawdown: 2_000, objetivo: 3_000, tope: 100 },
+  // FTMO: valores vigentes desde el 05/11/2026.
+  'FTMO Growth 50': { drawdown: 2_000, objetivo: 3_000, tope: 0 },
+  'FTMO Growth 100': { drawdown: 3_000, objetivo: 6_000, tope: 0 },
+  'FTMO Growth 150': { drawdown: 4_500, objetivo: 9_000, tope: 0 },
+  'FTMO Pro 50': { drawdown: 3_000, objetivo: 3_000, tope: 0, perdidaDiaria: 1_000 },
+  'FTMO Pro 100': { drawdown: 4_500, objetivo: 6_000, tope: 0, perdidaDiaria: 1_500 },
+  'FTMO Pro 150': { drawdown: 6_000, objetivo: 9_000, tope: 0, perdidaDiaria: 2_000 },
+};
+
+/** Las demás firmas en 50K, con la regla general de la app actual. */
+function reglaGeneral({ codigoEmpresa, fase, saldoInicialCentavos }: DatosDePiso): Regla | null {
+  if (saldoInicialCentavos !== 5_000_000 || codigoEmpresa === 'FTMO') return null;
+  const base = { drawdown: 2_000, objetivo: 3_000 };
+  return fase === 'Evaluation' ? { ...base, tope: null } : { ...base, tope: 100, saltaEn: codigoEmpresa === 'TOPSTEP' ? 2_000 : 2_100 };
 }
 
-/** Piso del día, dado el máximo saldo de cierre de los días anteriores. null si el programa no tiene regla. */
-export function pisoDelDia(cuenta: DatosDePiso, maximoCierreAnteriorCentavos: number): number | null {
-  const drawdown = DRAWDOWN_POR_SALDO_INICIAL[cuenta.saldoInicialCentavos];
-  if (!drawdown) return null;
+/** La regla de una cuenta, en centavos; null si su plan no tiene. */
+export function reglaDePiso(cuenta: DatosDePiso) {
+  const regla = REGLAS[`${cuenta.codigoEmpresa} ${cuenta.producto} ${cuenta.saldoInicialCentavos / 100_000}`] ?? reglaGeneral(cuenta);
+  if (!regla) return null;
   const inicial = cuenta.saldoInicialCentavos;
-  const sigueAlMaximo = Math.max(inicial - drawdown, maximoCierreAnteriorCentavos - drawdown);
-  if (cuenta.codigoEmpresa === 'LUCID' && cuenta.producto === 'Flex') return Math.min(inicial + 10_000, sigueAlMaximo);
-  if (cuenta.codigoEmpresa === 'FTMO' && cuenta.producto === 'Growth') return Math.min(inicial, sigueAlMaximo);
-  if (cuenta.fase === 'Evaluation') return sigueAlMaximo;
-  // Funded del resto: piso fijo hasta llegar al disparador; después queda bloqueado en inicial + 100.
-  const disparador = inicial + (cuenta.codigoEmpresa === 'TOPSTEP' ? 200_000 : 210_000);
-  return maximoCierreAnteriorCentavos >= disparador ? inicial + 10_000 : inicial - drawdown;
+  const drawdown = regla.drawdown * 100;
+  const maximo = regla.tope === null ? Infinity : inicial + regla.tope * 100;
+  const segunCierres = (mejorCierre: number) => regla.saltaEn !== undefined
+    ? (mejorCierre >= inicial + regla.saltaEn * 100 ? maximo : inicial - drawdown)
+    : Math.min(maximo, Math.max(inicial, mejorCierre) - drawdown);
+  return {
+    drawdownCentavos: drawdown,
+    objetivoCentavos: inicial + regla.objetivo * 100,
+    pisoMaximoCentavos: maximo,
+    /** Piso de un día, con el mejor cierre de los días anteriores y el saldo con el que empieza. */
+    pisoDelDia: (mejorCierre: number, saldoAlEmpezar: number) =>
+      Math.max(segunCierres(mejorCierre), regla.perdidaDiaria ? saldoAlEmpezar - regla.perdidaDiaria * 100 : -Infinity),
+    /** Ya no puede subir más: no importa qué cierres hubo antes. */
+    estaFijo: (mejorCierre: number) => segunCierres(mejorCierre) === maximo,
+  };
 }
 
-/** Lucid liquida al tocar el piso: una quema real toca el piso y además cierra en el piso o debajo. */
+/** Decisión del titular: se quema si el trade toca el piso y además cierra en el piso o debajo. */
 export function tradeQuemoCuenta(minimoCentavos: number, cierreCentavos: number, pisoCentavos: number): boolean {
   return minimoCentavos <= pisoCentavos && cierreCentavos <= pisoCentavos;
 }

@@ -1,0 +1,96 @@
+import type { Decision } from '../Decisiones/aplicar-decisiones';
+import { claves } from '../Incidencias/claves';
+import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+import { periodoDe } from '../Periodos/periodo';
+import type { VidaDeCuenta } from './armar-cuentas-prop';
+import { reglaDePiso } from './reglas-de-piso';
+
+/** Lo que el trader carga o corrige desde Cuentas prop. */
+export type CambioDeCuenta =
+  | Readonly<{ tipo: 'precio'; cuenta: string; centavos: number; origen: 'aporte_trader' | 'saldo_generado' }>
+  | Readonly<{ tipo: 'payout'; clave: string; recibidoCentavos: number }>
+  | Readonly<{ tipo: 'no_es_payout'; clave: string }>
+  | Readonly<{ tipo: 'plan'; cuenta: string; plan: 'Growth' | 'Pro' }>
+  | Readonly<{ tipo: 'piso'; cuenta: string; centavos: number }>
+  | Readonly<{ tipo: 'quemada'; cuenta: string }>
+  /** Vuelve atrás una de estas decisiones. */
+  | Readonly<{ tipo: 'deshacer'; clave: string }>;
+
+const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada']);
+const plata = (centavos: number) => `US$ ${(centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
+
+/**
+ * Revisa los cambios y los convierte en decisiones. Si uno no se puede, explica por qué y no se
+ * guarda ninguno. Volver a cargar algo ya cargado lo corrige: reemplaza la decisión anterior.
+ */
+export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos: Readonly<{
+  cuentas: readonly VidaDeCuenta[];
+  /** Todas las bajadas detectadas, también las que ya se dijo que no son payouts. */
+  payouts: readonly PropuestaDePayout[];
+  /** Compradas después del punto de partida: las que llevan precio. */
+  compradas: ReadonlySet<string>;
+  decisiones: readonly Decision[];
+  periodosCerrados: ReadonlySet<string>;
+}>, ahora: Date): { errores: string[]; decisiones: Decision[]; anular: string[] } {
+  const errores: string[] = [];
+  const decisiones: Decision[] = [];
+  const anular = new Set<string>();
+  const cuentas = new Map(datos.cuentas.map((c) => [c.cuenta, c]));
+  const payouts = new Map(datos.payouts.map((p) => [claves.payout(p), p]));
+  /** Cuándo cuenta en la ganancia lo que toca esa decisión; null si no la cambia. */
+  const cuandoCuenta = (clave: string) => {
+    const cuenta = cuentas.get(clave.slice(clave.indexOf(':') + 1));
+    return clave.startsWith('payout:') ? payouts.get(clave)?.at ?? null
+      : clave.startsWith('precio:') ? cuenta?.primeraVezAt ?? null
+      : clave.startsWith('quema:') ? cuenta?.quemadaAt ?? cuenta?.ultimaVezAt ?? null : null;
+  };
+
+  for (const c of cambios) {
+    const cuenta = 'cuenta' in c ? cuentas.get(c.cuenta) : undefined;
+    const payout = 'clave' in c ? payouts.get(c.clave) : undefined;
+    let clave = '';
+    let error: string | null = null;
+    let nueva: Pick<Decision, 'solucion' | 'datos' | 'motivo'> | null = null;
+    if ('cuenta' in c && !cuenta) error = `${c.cuenta} no es una de tus cuentas prop.`;
+    else if (c.tipo === 'precio') {
+      clave = claves.precio(c.cuenta);
+      if (!datos.compradas.has(c.cuenta)) error = `${c.cuenta} no lleva precio: viene de otra cuenta o ya estaba en tu punto de partida.`;
+      else if (c.centavos < 0) error = `El precio de ${c.cuenta} no puede ser negativo.`;
+      nueva = { solucion: 'cargar_precio', datos: { precioCentavos: c.centavos, origenFondos: c.origen }, motivo: 'Precio cargado en Cuentas prop' };
+    } else if (c.tipo === 'payout' || c.tipo === 'no_es_payout') {
+      clave = c.clave;
+      if (!payout) error = 'Ese payout ya no existe. Actualizá la página.';
+      else if (c.tipo === 'no_es_payout') nueva = { solucion: 'no_es_payout', datos: {}, motivo: 'Descartado en Cuentas prop' };
+      else if (c.recibidoCentavos <= 0 || c.recibidoCentavos > payout.montoCentavos) error = `De ${payout.cuenta} salieron ${plata(payout.montoCentavos)}: lo recibido tiene que ser mayor a cero y no puede superar eso.`;
+      else nueva = { solucion: 'confirmar_payout', datos: { recibidoCentavos: c.recibidoCentavos }, motivo: 'Payout registrado en Cuentas prop' };
+    } else if (c.tipo === 'plan') {
+      clave = claves.plan(c.cuenta);
+      if (cuenta!.programa.codigoEmpresa !== 'FTMO') error = `${c.cuenta} no es de FTMO: su plan sale del nombre.`;
+      nueva = { solucion: 'confirmar_plan', datos: { plan: c.plan }, motivo: 'Plan confirmado en Cuentas prop' };
+    } else if (c.tipo === 'piso') {
+      clave = claves.piso(c.cuenta);
+      const regla = reglaDePiso({ ...cuenta!.programa, saldoInicialCentavos: cuenta!.saldoInicialCentavos });
+      const minimo = regla ? cuenta!.saldoInicialCentavos - regla.drawdownCentavos : 1;
+      const maximo = Math.min(regla?.pisoMaximoCentavos ?? Infinity, cuenta!.saldoActualCentavos);
+      if (cuenta!.estado !== 'viva') error = `${c.cuenta} ya está cerrada.`;
+      else if (cuenta!.faltaConfirmar === 'plan') error = `Confirmá primero el plan de ${c.cuenta}.`;
+      else if (c.centavos < minimo || c.centavos > maximo) error = `El piso de ${c.cuenta} tiene que estar entre ${plata(minimo)} y ${plata(maximo)}.`;
+      nueva = { solucion: 'confirmar_piso', datos: { pisoCentavos: c.centavos, at: ahora.toISOString() }, motivo: 'Piso confirmado en Cuentas prop' };
+    } else if (c.tipo === 'quemada') {
+      clave = claves.quema(c.cuenta);
+      if (!['viva', 'desaparecida'].includes(cuenta!.estado)) error = `${c.cuenta} ya está cerrada.`;
+      nueva = { solucion: 'marcar_quemada', datos: {}, motivo: 'Marcada como quemada en Cuentas prop' };
+    } else {
+      clave = c.clave;
+      if (!datos.decisiones.some((d) => d.clave === clave && DE_CUENTAS.has(d.solucion))) error = 'Ese cambio ya se deshizo. Actualizá la página.';
+    }
+
+    const periodo = cuandoCuenta(clave);
+    if (!error && periodo && datos.periodosCerrados.has(periodoDe(periodo))) error = `El período ${periodoDe(periodo)} ya está cerrado: no se modifica.`;
+    if (!error && anular.has(clave)) error = 'Hay dos cambios para lo mismo.';
+    if (error) { errores.push(error); continue; }
+    anular.add(clave);
+    if (nueva) decisiones.push({ clave, ...nueva });
+  }
+  return { errores, decisiones, anular: [...anular] };
+}

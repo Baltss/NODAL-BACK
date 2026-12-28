@@ -9,7 +9,7 @@ const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}) =>
 const linea = (fecha: string, cuenta: string, centavos: number) =>
   ({ fecha, tipo: 'trade', clave: fecha, cuentaBroker: 'B', resultadoCentavos: centavos, lineas: [{ cuenta, centavos }], saldoDespuesCentavos: 0 }) as MovimientoDelLibro;
 const pago = (cuenta: string, at: string, montoCentavos: number, confirmado = true) =>
-  ({ cuenta, at, montoCentavos, diasGanadores: 5, cumpleRegla: true, confirmado });
+  ({ cuenta, at, montoCentavos, diasGanadores: 5, cumpleRegla: true, confirmado, recibidoCentavos: montoCentavos });
 const sin = (precios: Record<string, number> = {}) => new Map(Object.entries(precios));
 
 describe('calcularGananciaRealizada', () => {

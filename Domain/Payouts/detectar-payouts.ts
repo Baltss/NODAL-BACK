@@ -13,6 +13,9 @@ export type PropuestaDePayout = Readonly<{
   cumpleRegla: boolean;
 }>;
 
+/** Con la decisión del trader. recibidoCentavos: lo que llegó, después del porcentaje de la firma y las comisiones. */
+export type PayoutDecidido = PropuestaDePayout & Readonly<{ confirmado: boolean; recibidoCentavos: number }>;
+
 /** Regla de la firma: días ganadores necesarios entre payouts. */
 export const DIAS_GANADORES_PARA_PAYOUT = 5;
 /** shortcut: un día ganador es cualquier día con resultado > 0; si la firma exige un mínimo por día, va acá. */

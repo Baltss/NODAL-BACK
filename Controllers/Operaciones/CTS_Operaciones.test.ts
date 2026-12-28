@@ -2,8 +2,9 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrar } from '../../DataBase/migrar';
 import { COOKIE_DE_SESION } from '../../Middlewares/sesion';
-import { insertarEventos, type NinjaEventoNuevo } from '../../Models/Ninja/MD_TB_NinjaEventos';
+import { insertarEventos } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { insertarSesion } from '../../Models/Usuarios/MD_TB_Usuarios';
+import { trade } from '../../pruebas/ninja';
 import { hashSecreto } from '../../Security/secretos';
 
 // Necesita una base de prueba vacía: TEST_DATABASE_URL (el servidor la usa como DATABASE_URL).
@@ -16,18 +17,6 @@ const U = '11111111-1111-1111-1111-111111111111';
 const PC = '22222222-2222-2222-2222-222222222222';
 const PC_ALANIS = '33333333-3333-3333-3333-333333333333';
 const [BROKER, P1, P2, P3] = ['2234971', 'LFE05096653910126', 'LFE05096653910127', 'LFF05098109210031'];
-
-let n = 0;
-const evento = (pc: string, cuenta: string, tipo: NinjaEventoNuevo['tipo'], at: string, payload: Record<string, unknown>): NinjaEventoNuevo =>
-  ({ conector_id: pc, event_id: `e${++n}`, tipo, cuenta, conexion: 'X', instrumento: tipo === 'balance' ? null : 'NQ 03-27', ocurrido_at: at, payload });
-/** Un trade como lo manda el conector: saldo, entrada, posición, salida, plano y saldo final. */
-const trade = (pc: string, cuenta: string, dia: string, hhmm: string, direccion: 'Long' | 'Short', antes: number, despues: number) => {
-  const t = (s: number) => new Date(Date.parse(`${dia}T${hhmm}:00.000Z`) + s * 1000).toISOString();
-  const ejecucion = (s: number, orderAction: string, marketPosition: string) => evento(pc, cuenta, 'execution', t(s), { executionId: `x${++n}`, orderAction, marketPosition, quantity: 1, price: 21000 });
-  const saldo = (s: number, v: number) => evento(pc, cuenta, 'balance', t(s), { cashValue: v, netLiquidation: v, unrealizedProfitLoss: 0, realizedProfitLoss: 0 });
-  return [saldo(-60, antes), ejecucion(0, direccion === 'Long' ? 'Buy' : 'SellShort', direccion), evento(pc, cuenta, 'position', t(1), { marketPosition: direccion, quantity: 1 }),
-    ejecucion(300, direccion === 'Long' ? 'Sell' : 'BuyToCover', direccion === 'Long' ? 'Short' : 'Long'), evento(pc, cuenta, 'position', t(301), { marketPosition: 'Flat', quantity: 0 }), saldo(302, despues)];
-};
 
 describe.skipIf(!url)('Operaciones por HTTP', () => {
   let base = '';
