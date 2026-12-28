@@ -13,19 +13,17 @@ import { anularDecisiones, decisionesVigentes, insertarDecision } from '../../Mo
 import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
 import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { vistasDeCuentas } from '../../Models/Ninja/MD_TB_NinjaInventarios';
+import { TODA_LA_HISTORIA } from '../Titular/SV_Titular';
 import { clasificarTrades } from '../Coberturas/SV_Coberturas';
 import { armarCuentasDelTitular, identidadDeCadaCuenta } from '../Cuentas/SV_Cuentas';
 
-// shortcut: lee toda la historia del titular en cada pedido (unos segundos por mes de datos);
-// cuando moleste, guardar los trades ya cerrados y leer solo lo nuevo.
-const DESDE = '2000-01-01T00:00:00Z';
 const centavos = (valor: number | null) => valor === null ? null : Math.round(valor * 100);
 
 async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, ahora: Date) {
   // En fila y no en paralelo: dentro de la transacción hay una sola conexión.
   const decisiones = await decisionesVigentes(cliente, usuarioId);
-  const filas = await eventosDeUsuario(cliente, usuarioId, DESDE);
-  const vistas = await vistasDeCuentas(cliente, usuarioId, DESDE);
+  const filas = await eventosDeUsuario(cliente, usuarioId, TODA_LA_HISTORIA);
+  const vistas = await vistasDeCuentas(cliente, usuarioId, TODA_LA_HISTORIA);
   const trades = clasificarTrades(filas, ahora, decisiones);
   const cuentas = (c: Conciliacion) => armarCuentasDelTitular(c.trades.filter((t) => !c.eliminados.has(t)), vistas, decisiones, ahora)
     .map((v) => ({ ...v, cerradaAt: v.quemadaAt ?? (v.estado === 'viva' ? null : v.ultimaVezAt) }));

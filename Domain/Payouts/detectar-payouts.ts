@@ -5,6 +5,8 @@ import type { FilaTelemetria } from '../Trades/estado-en-vivo';
 
 export type PropuestaDePayout = Readonly<{
   cuenta: string;
+  /** Cierre del último trade antes de la bajada: identifica al payout. */
+  desde: string;
   /** Cuándo se vio la bajada de saldo. */
   at: string;
   montoCentavos: number;
@@ -42,16 +44,16 @@ function diasGanadores(trades: readonly Trade[], desde: string, hasta: string) {
 export function detectarPayouts(cuenta: string, fundedDesde: string, trades: readonly Trade[], filas: readonly FilaTelemetria[]): PropuestaDePayout[] {
   const bajadas = detectarMovimientosDeDinero(cuenta, trades, filas)
     .filter((m) => m.efectivoCentavos < 0)
-    .sort((a, b) => a.hasta.localeCompare(b.hasta));
+    .sort((a, b) => a.desde.localeCompare(b.desde));
   const propias = trades.filter((t) => t.accountName === cuenta);
   const propuestas: PropuestaDePayout[] = [];
   let desde = fundedDesde;
   for (const bajada of bajadas) {
     const dias = diasGanadores(propias, desde, bajada.desde);
     const cumpleRegla = dias >= DIAS_GANADORES_PARA_PAYOUT;
-    propuestas.push({ cuenta, at: bajada.hasta, montoCentavos: -bajada.efectivoCentavos, diasGanadores: dias, cumpleRegla });
+    propuestas.push({ cuenta, desde: bajada.desde, at: bajada.at, montoCentavos: -bajada.efectivoCentavos, diasGanadores: dias, cumpleRegla });
     // Después de un payout, los días ganadores se cuentan de nuevo.
-    if (cumpleRegla) desde = bajada.hasta;
+    if (cumpleRegla) desde = bajada.at;
   }
   return propuestas;
 }

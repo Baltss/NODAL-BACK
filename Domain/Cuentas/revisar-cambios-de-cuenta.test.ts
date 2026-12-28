@@ -9,7 +9,7 @@ const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}): VidaDeCuenta => ({
 const FTMO = { codigoEmpresa: 'FTMO', producto: null, fase: 'Evaluation' as const, tamanoCentavos: 5_000_000 };
 const precio: Decision = { clave: 'precio:A', solucion: 'cargar_precio', datos: { precioCentavos: 1 }, motivo: 'x' };
 const datos = { cuentas: [vida('A'), vida('B', { estado: 'quemada', quemadaAt: '2026-12-15T12:00:00Z' }), vida('F', { programa: FTMO, faltaConfirmar: 'plan', pisoCentavos: null })],
-  payouts: [{ cuenta: 'A', at: '2026-12-18T12:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }], compradas: new Set(['A']), decisiones: [] as Decision[], periodosCerrados: new Set<string>() };
+  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }], compradas: new Set(['A']), decisiones: [] as Decision[], periodosCerrados: new Set<string>() };
 const revisar = (cambios: CambioDeCuenta[], v: Partial<typeof datos> = {}) => revisarCambiosDeCuenta(cambios, { ...datos, ...v }, new Date('2026-12-28T15:00:00Z'));
 const error = (c: CambioDeCuenta, v: Partial<typeof datos> = {}) => revisar([c], v).errores[0] ?? null;
 const PAYOUT = 'payout:A@2026-12-18T12:00:00Z';

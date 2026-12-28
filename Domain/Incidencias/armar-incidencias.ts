@@ -1,12 +1,12 @@
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
-import type { MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
+import type { DineroDecidido } from '../Dinero/detectar-movimientos-de-dinero';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
 import { claves } from './claves';
 
 /** Cada salida lleva a una acción del trader en la app (o se resuelve sola al vencer el plazo). */
 export type Solucion =
-  | 'conciliar' | 'eliminar' | 'confirmar_sin_cobertura' | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'es_un_trade_no_informado' | 'confirmar_payout'
+  | 'conciliar' | 'eliminar' | 'confirmar_sin_cobertura' | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'confirmar_payout'
   | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'confirmar_plan' | 'confirmar_piso' | 'marcar_quemada' | 'confirmar_tipo_de_cuenta'
   | 'confirmar_punto_de_partida' | 'cargar_precio';
 
@@ -35,7 +35,7 @@ const cierre = (t: TradeClasificado) => t.planoAt ?? t.ultimoEventoAt;
 export type DatosDeIncidencias = Readonly<{
   coberturas: readonly Cobertura[];
   propsSinBroker: readonly (readonly TradeClasificado[])[];
-  dinero: readonly MovimientoDeDinero[];
+  dinero: readonly DineroDecidido[];
   cuentas: readonly VidaDeCuenta[];
   payouts: readonly PropuestaDePayout[];
   abiertos: readonly TradeClasificado[];
@@ -86,11 +86,11 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
       mensaje: `${grupo.length} cuenta(s) prop operaron sin un trade del broker.`,
       soluciones: ['conciliar', 'confirmar_props_sin_broker'], venceAt: mas(cierre(primero), 24 * HORA), alVencer: 'Queda como día operado sin broker (resultado 0).' });
   }
-  for (const m of datos.dinero.filter((m) => m.efectivoCentavos !== 0)) {
-    const deposito = m.efectivoCentavos > 0;
-    agregar({ codigo: deposito ? 'deposito' : 'retiro', clave: claves.dinero(m), fecha: m.hasta, cuenta: m.cuenta,
-      mensaje: `${deposito ? 'Entraron' : 'Salieron'} ${pesos(Math.abs(m.efectivoCentavos))} del broker sin un trade que lo explique.`,
-      soluciones: ['confirmar_movimiento', 'es_un_trade_no_informado'] });
+  for (const m of datos.dinero.filter((m) => m.pendienteCentavos !== 0)) {
+    const deposito = m.pendienteCentavos > 0;
+    agregar({ codigo: deposito ? 'deposito' : 'retiro', clave: claves.pendiente(m), fecha: m.at, cuenta: m.cuenta,
+      mensaje: `${deposito ? 'Entraron' : 'Salieron'} ${pesos(Math.abs(m.pendienteCentavos))} del broker sin un trade que lo explique.`,
+      soluciones: ['confirmar_movimiento'] });
   }
   for (const p of datos.payouts)
     agregar({ codigo: p.cumpleRegla ? 'payout' : 'bajada_sin_explicar', clave: claves.payout(p), fecha: p.at, cuenta: p.cuenta,

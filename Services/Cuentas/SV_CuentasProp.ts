@@ -4,29 +4,14 @@ import type { VidaDeCuenta } from '../../Domain/Cuentas/armar-cuentas-prop';
 import { revisarCambiosDeCuenta, type CambioDeCuenta } from '../../Domain/Cuentas/revisar-cambios-de-cuenta';
 import { cierreDe } from '../../Domain/Cobertura/conciliar-a-mano';
 import { claves } from '../../Domain/Incidencias/claves';
-import { transaccion } from '../../DataBase/db';
-import { ErrorApp } from '../../Middlewares/errores';
-import { periodosCerrados } from '../../Models/Cierres/MD_TB_Cierres';
-import { anularDecisiones, decisionesVigentes, insertarDecision } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
-import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
-import { vistasDeCuentas } from '../../Models/Ninja/MD_TB_NinjaInventarios';
-import { armarEstadoDelTitular } from '../Titular/SV_Titular';
+import { guardarCambios } from '../Decisiones/SV_Decisiones';
+import { cargarTitular, type Titular } from '../Titular/SV_Titular';
 import { identidadDeCadaCuenta } from './SV_Cuentas';
 
-// shortcut: lee toda la historia del titular, igual que Operaciones; se resuelve junto con esa.
-const DESDE = '2000-01-01T00:00:00Z';
 const centavos = (valor: number | null) => valor === null ? null : Math.round(valor * 100);
-
-async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, ahora: Date) {
-  // En fila y no en paralelo: dentro de la transacción hay una sola conexión.
-  const decisiones = await decisionesVigentes(cliente, usuarioId);
-  const filas = await eventosDeUsuario(cliente, usuarioId, DESDE);
-  const vistas = await vistasDeCuentas(cliente, usuarioId, DESDE);
-  const estado = armarEstadoDelTitular(filas, vistas, decisiones, ahora);
-  const compradas = new Set(estado.realizado.cadenas.filter((c) => !c.heredada).map((c) => c.cuentas[0]));
-  return { decisiones, vistas, estado, compradas };
-}
+/** Compradas después del punto de partida: las que llevan precio. */
+const cuentasCompradas = ({ estado }: Titular) => new Set(estado.realizado.cadenas.filter((c) => !c.heredada).map((c) => c.cuentas[0]));
 
 type Movimiento = {
   at: string; tipo: 'compra' | 'trade' | 'payout' | 'quema'; detalle: string | null;
@@ -39,7 +24,9 @@ type Movimiento = {
 
 /** Todo lo que muestra la página Cuentas prop: cada cuenta con su piso, su arrastre y su historia, y los payouts. */
 export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ahora = new Date()) {
-  const [{ decisiones, vistas, estado, compradas }, identidades] = await Promise.all([cargar(pool, usuarioId, ahora), identidadDeCadaPC(pool, usuarioId)]);
+  const [titular, identidades] = await Promise.all([cargarTitular(pool, usuarioId, ahora), identidadDeCadaPC(pool, usuarioId)]);
+  const { decisiones, vistas, estado } = titular;
+  const compradas = cuentasCompradas(titular);
   const { cuentas, realizado, partida } = estado;
   const identidadDe = identidadDeCadaCuenta(vistas, estado.trades, identidades);
   const decision = new Map(decisiones.map((d) => [d.clave, d]));
@@ -92,15 +79,6 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
   };
 }
 
-/** Guarda los cambios juntos, todos o ninguno, con el titular bloqueado: dos a la vez no se pisan. */
-export async function cambiarCuentas(usuarioId: string, autorId: string, cambios: readonly CambioDeCuenta[], ahora = new Date()) {
-  await transaccion(async (cliente) => {
-    await cliente.query('select 1 from usuarios where id = $1 for no key update', [usuarioId]);
-    const { decisiones, estado, compradas } = await cargar(cliente, usuarioId, ahora);
-    const r = revisarCambiosDeCuenta(cambios, { cuentas: estado.cuentas, payouts: estado.payouts, compradas, decisiones, periodosCerrados: await periodosCerrados(cliente, usuarioId) }, ahora);
-    if (r.errores.length) throw new ErrorApp(422, 'CAMBIO_INVALIDO', r.errores.length > 1 ? `${r.errores[0]} (Y ${r.errores.length - 1} más.)` : r.errores[0]);
-    await anularDecisiones(cliente, usuarioId, r.anular);
-    for (const d of r.decisiones) await insertarDecision(cliente, usuarioId, autorId, d);
-    await cliente.query(`insert into auditoria (usuario_id, accion, objetivo, datos) values ($1, 'cambio_de_cuentas', $2, $3)`, [autorId, r.anular[0], JSON.stringify({ titular: usuarioId, cambios })]);
-  });
-}
+export const cambiarCuentas = (usuarioId: string, autorId: string, cambios: readonly CambioDeCuenta[], ahora = new Date()) =>
+  guardarCambios(usuarioId, autorId, 'cambio_de_cuentas', cambios, (t, periodosCerrados) => revisarCambiosDeCuenta(cambios,
+    { cuentas: t.estado.cuentas, payouts: t.estado.payouts, compradas: cuentasCompradas(t), decisiones: t.decisiones, periodosCerrados }, ahora), ahora);

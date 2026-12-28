@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
+import type { DineroDecidido } from '../Dinero/detectar-movimientos-de-dinero';
 import { armarLibro } from './armar-libro';
 import { repartirExacto } from './repartir-resultado';
 
@@ -33,10 +34,18 @@ describe('armarLibro', () => {
     const t1 = cobertura(trade('2234971', '2026-12-17T15:54:40Z', '2026-12-17T15:56:00Z', 18_693.42, 18_397.42), -29_600, []);
     const t2 = cobertura(trade('2234971', '2026-12-17T18:03:22Z', '2026-12-17T18:10:00Z', 16_367.42, 16_199.22), -16_820, []);
     const libro = armarLibro([t1, t2], [], [
-      { cuenta: '2234971', desde: '2026-12-17T15:56:00Z', hasta: '2026-12-17T18:03:22Z', efectivoCentavos: -203_000, tradeNoInformadoCentavos: 0, tipo: 'retiro' },
+      { cuenta: '2234971', desde: '2026-12-17T15:56:00Z', at: '2026-12-17T16:00:00Z', efectivoCentavos: -203_000, tradeNoInformadoCentavos: 0, tipo: 'retiro', registrado: null, pendienteCentavos: -203_000 },
     ]);
     expect(libro.map((m) => [m.tipo, m.saldoDespuesCentavos])).toEqual([
       ['sin_cobertura', 1_839_742], ['retiro', 1_636_742], ['sin_cobertura', 1_619_922],
     ]);
+  });
+
+  it('un movimiento registrado como parte plata y parte trades se separa, y el saldo final es el mismo', () => {
+    const t1 = cobertura(trade('2234971', '2026-12-18T20:21:05Z', '2026-12-18T20:30:00Z', 13_359.76, 12_779.02), -58_074, []);
+    const m = { cuenta: '2234971', desde: '2026-12-18T20:30:00Z', at: '2026-12-24T14:15:00Z', efectivoCentavos: 437_752, tradeNoInformadoCentavos: 0, tipo: 'deposito' as const };
+    const saldos = (d: object) => armarLibro([t1], [], [{ ...m, ...d } as DineroDecidido]).slice(1).map((x) => [x.tipo, x.resultadoCentavos, x.saldoDespuesCentavos]);
+    expect(saldos({ registrado: null, pendienteCentavos: 437_752 })).toEqual([['deposito', 437_752, 1_715_654]]);
+    expect(saldos({ registrado: { dineroCentavos: -50_000, tradesCentavos: 487_752 }, pendienteCentavos: 0 })).toEqual([['trade_no_informado', 487_752, 1_765_654], ['retiro', -50_000, 1_715_654]]);
   });
 });

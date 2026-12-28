@@ -12,8 +12,12 @@ export const idDeTrade = (t: Pick<TradeClasificado, 'accountName' | 'abiertoAt'>
 export const claves = {
   cobertura: (c: Pick<Cobertura, 'broker'>) => `cobertura:${idDeTrade(c.broker)}`,
   props: (grupo: readonly TradeClasificado[]) => `props:${idDeTrade(grupo[0])}`,
-  dinero: (m: Pick<MovimientoDeDinero, 'cuenta' | 'hasta'>) => `dinero:${m.cuenta}@${m.hasta}`,
-  payout: (p: Pick<PropuestaDePayout, 'cuenta' | 'at'>) => `payout:${p.cuenta}@${p.at}`,
+  dinero: (m: Pick<MovimientoDeDinero, 'cuenta' | 'desde'>) => `dinero:${m.cuenta}@${m.desde}`,
+  /** La parte de un movimiento que falta decir qué fue. */
+  pendiente: (m: Pick<MovimientoDeDinero, 'cuenta' | 'desde'>) => `${claves.dinero(m)}:pendiente`,
+  /** La parte de un movimiento que fue de trades que Ninja no informó. */
+  noInformados: (m: Pick<MovimientoDeDinero, 'cuenta' | 'desde'>) => `${claves.dinero(m)}:trades`,
+  payout: (p: Pick<PropuestaDePayout, 'cuenta' | 'desde'>) => `payout:${p.cuenta}@${p.desde}`,
   abierto: (t: TradeClasificado) => `abierto:${idDeTrade(t)}`,
   eliminado: (tradeId: string) => `eliminado:${tradeId}`,
   pase: (cuenta: string) => `pase:${cuenta}`,

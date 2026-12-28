@@ -4,9 +4,10 @@ import { diaDeTrading } from './dia-de-trading';
 
 export type MovimientoDeDinero = Readonly<{
   cuenta: string;
-  /** Desde el cierre del trade anterior (o la primera lectura) hasta la apertura del siguiente. */
+  /** Cierre del trade anterior: identifica al movimiento, porque no cambia cuando llegan datos nuevos. */
   desde: string;
-  hasta: string;
+  /** Cuándo se vio el saldo nuevo. */
+  at: string;
   /** Lo que se movió el efectivo sin que lo explique un trade. Positivo = entró plata. */
   efectivoCentavos: number;
   /** Parte del movimiento que explica el P&L realizado de Ninja: un trade que Ninja no informó. */
@@ -14,11 +15,18 @@ export type MovimientoDeDinero = Readonly<{
   tipo: 'deposito' | 'retiro' | 'trade_no_informado' | 'mixto';
 }>;
 
+/** Con lo que el trader dijo que fue: cuánto fue depósito o retiro, y cuánto trades que no llegaron. */
+export type DineroDecidido = MovimientoDeDinero & Readonly<{
+  registrado: Readonly<{ dineroCentavos: number; tradesCentavos: number }> | null;
+  /** Lo que falta decir qué fue. Si el saldo se vuelve a mover después de registrarlo, solo la diferencia. */
+  pendienteCentavos: number;
+}>;
+
 const centavos = (valor: number) => Math.round(valor * 100);
 const numero = (valor: unknown) => (typeof valor === 'number' && Number.isFinite(valor) ? valor : null);
 
 /** Lecturas confiables con el broker plano: efectivo real, sin posición abierta, Net Liquidation informado. */
-function lecturasPlanas(filas: readonly FilaTelemetria[]) {
+export function lecturasPlanas(filas: readonly FilaTelemetria[]) {
   return filas
     .filter((f) => f.event_type === 'balance')
     .map((f) => ({ at: f.occurred_at, cash: numero(f.payload.cashValue), netLiq: numero(f.payload.netLiquidation),
@@ -65,7 +73,10 @@ export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Tra
       // Ninja reinicia el realizado al empezar el día: lo de antes del corte no se puede restar.
       realizado += diaDeTrading(a.at) === diaDeTrading(b.at) ? centavos(b.realizado) - centavos(a.realizado) : centavos(b.realizado);
     }
-    return [{ cuenta, desde: tramo.desde, hasta: tramo.hasta, efectivoCentavos: efectivo - realizado,
+    // La primera lectura desde la que el saldo ya no cambió; si no hay, la apertura del trade siguiente.
+    const ultimaDistinta = enTramo.findLastIndex((l) => centavos(l.cash!) !== centavos(tramo.fin));
+    const at = enTramo[ultimaDistinta + 1]?.at ?? tramo.hasta;
+    return [{ cuenta, desde: tramo.desde, at, efectivoCentavos: efectivo - realizado,
       tradeNoInformadoCentavos: realizado, tipo: clasificar(efectivo, realizado) }];
   });
 }

@@ -21,7 +21,7 @@ describe('detectarPayouts', () => {
   it('una bajada sin trades después de 5 días ganadores es un payout (Ale, −2.000 por cuenta)', () => {
     const filas = [lectura('2026-12-07T15:11:00Z', 52_500), lectura('2026-12-08T13:00:00Z', 50_500)];
     expect(detectarPayouts(CUENTA, '2026-11-30T12:00:00Z', cincoDias, filas)).toEqual([
-      { cuenta: CUENTA, at: '2026-12-08T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }
+      { cuenta: CUENTA, desde: expect.any(String), at: '2026-12-08T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }
     ]);
   });
 

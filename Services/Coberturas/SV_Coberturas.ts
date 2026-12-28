@@ -9,7 +9,7 @@ import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
 import { armarTrades } from '../Trades/SV_Trades';
 
 /** Rol de una cuenta: el que confirmó el trader o, si no, el que dice su nombre (un nombre solo numérico se toma como broker hasta que lo confirme). */
-function rolDeCuenta(accountName: string, connectionName: string, confirmados: ReadonlyMap<string, 'broker' | 'prop'>): TradeClasificado['rol'] | null {
+export function rolDeCuenta(accountName: string, connectionName: string, confirmados: ReadonlyMap<string, 'broker' | 'prop'> = new Map()): TradeClasificado['rol'] | null {
   const confirmado = confirmados.get(accountName);
   if (confirmado) return confirmado;
   const tipo = clasificarCuenta(

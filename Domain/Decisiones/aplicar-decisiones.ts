@@ -1,6 +1,6 @@
 import type { Confirmado, VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
-import type { MovimientoDelLibro } from '../Libro/armar-libro';
+import type { DineroDecidido, MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
 import type { LineaDelLibro } from '../Libro/repartir-resultado';
 import type { PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import { claves } from '../Incidencias/claves';
@@ -30,6 +30,9 @@ export type Decision = Readonly<{
     origenFondos?: 'aporte_trader' | 'saldo_generado';
     /** confirmar_payout: lo que llegó, ya descontado el porcentaje de la firma y las comisiones. */
     recibidoCentavos?: number;
+    /** confirmar_movimiento: cuánto entró (o salió, en negativo) y cuánto fue de trades que Ninja no informó. */
+    dineroCentavos?: number;
+    tradesCentavos?: number;
     /** confirmar_plan (FTMO) */
     plan?: 'Growth' | 'Pro';
     /** confirmar_piso: el que muestra la firma; `at` lo pone el servidor. */
@@ -41,13 +44,14 @@ export type Decision = Readonly<{
   motivo: string;
 }>;
 
-/**
- * Aplica al libro las decisiones sobre movimientos de dinero. Las de conciliación ya vienen
- * aplicadas en las coberturas (Domain/Cobertura/conciliar-a-mano.ts).
- */
-export function aplicarDecisionesAlLibro(libro: readonly MovimientoDelLibro[], decisiones: readonly Decision[]): MovimientoDelLibro[] {
-  const noInformados = new Set(decisiones.filter((d) => d.solucion === 'es_un_trade_no_informado').map((d) => d.clave));
-  return libro.map((m) => noInformados.has(m.clave) && (m.tipo === 'deposito' || m.tipo === 'retiro') ? { ...m, tipo: 'trade_no_informado' } : m);
+/** Lo que el trader dijo de cada movimiento de dinero del broker. */
+export function aplicarDecisionesAlDinero(dinero: readonly MovimientoDeDinero[], decisiones: readonly Decision[]): DineroDecidido[] {
+  const decision = new Map(decisiones.filter((d) => d.solucion === 'confirmar_movimiento').map((d) => [d.clave, d.datos]));
+  return dinero.map((m) => {
+    const d = decision.get(claves.dinero(m));
+    const registrado = d ? { dineroCentavos: d.dineroCentavos!, tradesCentavos: d.tradesCentavos! } : null;
+    return { ...m, registrado, pendienteCentavos: m.efectivoCentavos - (registrado ? registrado.dineroCentavos + registrado.tradesCentavos : 0) };
+  });
 }
 
 /** Una incidencia con una decisión del trader queda resuelta. */
@@ -56,8 +60,8 @@ export function resolverIncidencias(incidencias: readonly Incidencia[], decision
   return incidencias.map((i) => ({ ...i, estado: decididas.has(i.clave) ? 'resuelta' as const : i.estado, decision: decididas.get(i.clave) ?? null }));
 }
 
-/** Tienen su propia revisión: los trades en Services/Operaciones y las cuentas en Services/Cuentas. */
-const CON_REVISION_PROPIA: ReadonlySet<Solucion> = new Set<Solucion>(['conciliar', 'eliminar', 'cerrar_trade', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada']);
+/** Tienen su propia revisión: los trades en Services/Operaciones, las cuentas en Services/Cuentas y el dinero en Services/Broker. */
+const CON_REVISION_PROPIA: ReadonlySet<Solucion> = new Set<Solucion>(['conciliar', 'eliminar', 'cerrar_trade', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'confirmar_movimiento']);
 
 /** Valida una decisión contra la incidencia vigente: solo se acepta una salida que la incidencia ofrece. */
 export function validarDecision(incidencias: readonly Incidencia[], decision: Decision): string | null {
@@ -65,7 +69,7 @@ export function validarDecision(incidencias: readonly Incidencia[], decision: De
   if (!incidencia) return 'No existe esa incidencia (puede que ya se haya resuelto).';
   if (!incidencia.soluciones.includes(decision.solucion)) return 'Esa solución no corresponde a esta incidencia.';
   if (!decision.motivo.trim()) return 'Falta el motivo.';
-  if (CON_REVISION_PROPIA.has(decision.solucion)) return 'Eso se corrige desde Operaciones o Cuentas prop.';
+  if (CON_REVISION_PROPIA.has(decision.solucion)) return 'Eso se corrige desde Operaciones, Cuentas prop o Broker.';
   if (decision.solucion === 'indicar_cuenta_funded' && !decision.datos.funded) return 'Indicá la cuenta funded.';
   if (decision.solucion === 'confirmar_tipo_de_cuenta' && !decision.datos.tipo) return 'Indicá si la cuenta es broker o prop.';
   const centavos = (v: number | undefined) => Number.isSafeInteger(v) && v! >= 0;

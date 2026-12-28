@@ -16,18 +16,20 @@ describe('armarIncidencias', () => {
 
   it('un payout que cumple la regla se propone; si no la cumple, se informa como bajada sin explicar', () => {
     const incidencias = armarIncidencias({ ...vacio, payouts: [
-      { cuenta: 'LFF05096533610024', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true },
-      { cuenta: 'LFF05096533610021', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 3, cumpleRegla: false },
+      { cuenta: 'LFF05096533610024', desde: '2026-12-09T13:00:00Z', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true },
+      { cuenta: 'LFF05096533610021', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 3, cumpleRegla: false },
     ] });
     expect(incidencias.map((i) => i.codigo)).toEqual(['payout', 'bajada_sin_explicar']);
     expect(incidencias.every((i) => i.estado === 'abierta' && i.soluciones.length > 0)).toBe(true);
   });
 
-  it('un retiro detectado pide confirmación o reclasificarlo como trade no informado', () => {
-    const [retiro] = armarIncidencias({ ...vacio, dinero: [
-      { cuenta: '2234971', desde: '2026-12-17T15:56:00Z', hasta: '2026-12-17T18:03:22Z', efectivoCentavos: -203_000, tradeNoInformadoCentavos: 0, tipo: 'retiro' },
+  it('un retiro detectado pide registrarlo; ya registrado, no', () => {
+    const [retiro, ...otras] = armarIncidencias({ ...vacio, dinero: [
+      { cuenta: '2234971', desde: '2026-12-17T15:56:00Z', at: '2026-12-17T16:00:00Z', efectivoCentavos: -203_000, tradeNoInformadoCentavos: 0, tipo: 'retiro', registrado: null, pendienteCentavos: -203_000 },
+      { cuenta: '2234971', desde: '2026-12-18T15:56:00Z', at: '2026-12-18T16:00:00Z', efectivoCentavos: -100, tradeNoInformadoCentavos: 0, tipo: 'retiro', registrado: { dineroCentavos: -100, tradesCentavos: 0 }, pendienteCentavos: 0 },
     ] });
-    expect(retiro).toMatchObject({ codigo: 'retiro', soluciones: ['confirmar_movimiento', 'es_un_trade_no_informado'] });
+    expect(retiro).toMatchObject({ codigo: 'retiro', soluciones: ['confirmar_movimiento'] });
+    expect(otras).toEqual([]);
     expect(retiro.mensaje).toContain('2.030,00');
   });
 

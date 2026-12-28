@@ -1,18 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import type { Incidencia } from '../Incidencias/armar-incidencias';
-import type { MovimientoDelLibro } from '../Libro/armar-libro';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlLibro, resolverIncidencias, tiposConfirmados, validarDecision, type Decision } from './aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlDinero, resolverIncidencias, tiposConfirmados, validarDecision, type Decision } from './aplicar-decisiones';
 
-const mov = (m: Partial<MovimientoDelLibro> & Pick<MovimientoDelLibro, 'tipo' | 'clave'>): MovimientoDelLibro =>
-  ({ fecha: '2026-12-09T18:10:24Z', cuentaBroker: '2215640', resultadoCentavos: 0, lineas: [], saldoDespuesCentavos: 0, ...m });
 const decision = (clave: string, solucion: Decision['solucion'], datos: Decision['datos'] = {}): Decision => ({ clave, solucion, datos, motivo: 'probado' });
 
-describe('aplicarDecisionesAlLibro', () => {
-  it('un retiro que en realidad fue un trade no informado se reclasifica sin tocar el saldo', () => {
-    const libro = [mov({ tipo: 'retiro', clave: 'dinero:2215640@z', resultadoCentavos: -197_296, saldoDespuesCentavos: 1_815_330 })];
-    expect(aplicarDecisionesAlLibro(libro, [decision('dinero:2215640@z', 'es_un_trade_no_informado')])[0])
-      .toMatchObject({ tipo: 'trade_no_informado', saldoDespuesCentavos: 1_815_330 });
+describe('aplicarDecisionesAlDinero', () => {
+  const m = { cuenta: '2234971', desde: '2026-12-18T20:21:05Z', at: '2026-12-24T14:15:00Z', efectivoCentavos: 437_752, tradeNoInformadoCentavos: 0, tipo: 'deposito' as const };
+  const registrar = (dineroCentavos: number, tradesCentavos: number) => [decision('dinero:2234971@2026-12-18T20:21:05Z', 'confirmar_movimiento', { dineroCentavos, tradesCentavos })];
+
+  it('sin registrar queda todo pendiente; registrado, nada', () => {
+    expect(aplicarDecisionesAlDinero([m], [])[0]).toMatchObject({ registrado: null, pendienteCentavos: 437_752 });
+    expect(aplicarDecisionesAlDinero([m], registrar(300_000, 137_752))[0]).toMatchObject({ registrado: { dineroCentavos: 300_000, tradesCentavos: 137_752 }, pendienteCentavos: 0 });
+  });
+  it('si después entra más plata, solo la diferencia vuelve a quedar pendiente', () => {
+    expect(aplicarDecisionesAlDinero([{ ...m, at: '2026-12-26T14:00:00Z', efectivoCentavos: 537_752 }], registrar(437_752, 0))[0].pendienteCentavos).toBe(100_000);
   });
 });
 
@@ -21,7 +23,7 @@ describe('validarDecision y resolverIncidencias', () => {
 
   it('solo acepta una salida que la incidencia ofrece', () => {
     expect(validarDecision([incidencia], decision('payout:LFF@t', 'confirmar_payout'))).toBeNull();
-    expect(validarDecision([incidencia], decision('payout:LFF@t', 'confirmar_movimiento'))).toBe('Esa solución no corresponde a esta incidencia.');
+    expect(validarDecision([incidencia], decision('payout:LFF@t', 'cargar_precio'))).toBe('Esa solución no corresponde a esta incidencia.');
     const sola = { ...incidencia, clave: 'cobertura:x', soluciones: ['conciliar'] } as Incidencia;
     expect(validarDecision([sola], decision('cobertura:x', 'conciliar'))).toMatch(/desde Operaciones/);
     expect(validarDecision([incidencia], decision('payout:otra', 'confirmar_payout'))).toMatch(/No existe/);
@@ -47,7 +49,7 @@ describe('decisiones sobre cuentas', () => {
 });
 
 describe('aplicarDecisionesALosPayouts', () => {
-  const pago = (cuenta: string, cumpleRegla: boolean) => ({ cuenta, at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla });
+  const pago = (cuenta: string, cumpleRegla: boolean) => ({ cuenta, desde: '2026-12-09T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla });
   it('confirmar marca el payout aunque no cumpla la regla; "no es payout" lo saca; sin decisión queda pendiente', () => {
     const decisiones = [
       { clave: 'payout:A@2026-12-09T13:00:00Z', solucion: 'confirmar_payout' as const, datos: {}, motivo: '' },

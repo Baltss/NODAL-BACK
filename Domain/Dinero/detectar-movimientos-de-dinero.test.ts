@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FilaTelemetria } from '../Trades/estado-en-vivo';
 import type { Trade } from '../Trades/armar-trades';
+import { claves } from '../Incidencias/claves';
 import { detectarMovimientosDeDinero } from './detectar-movimientos-de-dinero';
 
 const trade = (abiertoAt: string, planoAt: string, saldoInicial: number, saldoFinal: number): Trade => ({
@@ -19,7 +20,7 @@ describe('detectarMovimientosDeDinero', () => {
     const trades = [trade('2026-12-17T15:54:40Z', '2026-12-17T15:56:00Z', 18_693.42, 18_397.42), trade('2026-12-17T18:03:22Z', '2026-12-17T18:10:00Z', 16_367.42, 16_199.22)];
     const filas = [lectura('2026-12-17T15:56:01Z', 18_397.42, -1_447.48), lectura('2026-12-17T16:00:00Z', 16_367.42, -1_447.48)];
     expect(detectarMovimientosDeDinero('2234971', trades, filas)).toEqual([
-      { cuenta: '2234971', desde: '2026-12-17T15:56:00Z', hasta: '2026-12-17T18:03:22Z', efectivoCentavos: -203_000, tradeNoInformadoCentavos: 0, tipo: 'retiro' }
+      { cuenta: '2234971', desde: '2026-12-17T15:56:00Z', at: '2026-12-17T16:00:00Z', efectivoCentavos: -203_000, tradeNoInformadoCentavos: 0, tipo: 'retiro' }
     ]);
   });
 
@@ -39,5 +40,15 @@ describe('detectarMovimientosDeDinero', () => {
   it('entre trades sin diferencia no hay nada', () => {
     const trades = [trade('2026-12-01T15:00:00Z', '2026-12-01T15:05:00Z', 100, 200), trade('2026-12-01T16:00:00Z', '2026-12-01T16:05:00Z', 200, 150)];
     expect(detectarMovimientosDeDinero('2234971', trades, [])).toEqual([]);
+  });
+
+  it('la clave no cambia cuando llegan datos nuevos: ni otra lectura ni el trade siguiente', () => {
+    const t1 = trade('2026-12-18T14:00:00Z', '2026-12-18T14:10:00Z', 12_000, 12_500);
+    const filas = [lectura('2026-12-18T14:11:00Z', 12_500, 500), lectura('2026-12-18T15:00:00Z', 10_500, 500)];
+    const claveDe = (trades: Trade[], f: FilaTelemetria[]) => detectarMovimientosDeDinero('2234971', trades, f).map((m) => [claves.dinero(m), m.at, m.efectivoCentavos]);
+    const esperado = [['dinero:2234971@2026-12-18T14:10:00Z', '2026-12-18T15:00:00Z', -200_000]];
+    expect(claveDe([t1], filas)).toEqual(esperado);
+    expect(claveDe([t1], [...filas, lectura('2026-12-28T20:00:00Z', 10_500, 0)])).toEqual(esperado);
+    expect(claveDe([t1, trade('2026-12-28T21:00:00Z', '2026-12-28T21:05:00Z', 10_500, 10_600)], filas)).toEqual(esperado);
   });
 });

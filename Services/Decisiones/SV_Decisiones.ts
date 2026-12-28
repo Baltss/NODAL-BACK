@@ -2,8 +2,9 @@ import type pg from 'pg';
 import { validarDecision, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { transaccion } from '../../DataBase/db';
 import { ErrorApp } from '../../Middlewares/errores';
-import { insertarDecision } from '../../Models/Decisiones/MD_TB_Decisiones';
-import { estadoDelTitular } from '../Titular/SV_Titular';
+import { anularDecisiones, insertarDecision } from '../../Models/Decisiones/MD_TB_Decisiones';
+import { periodosCerrados } from '../../Models/Cierres/MD_TB_Cierres';
+import { cargarTitular, estadoDelTitular, type Titular } from '../Titular/SV_Titular';
 
 /**
  * Registra decisiones del trader sobre sus incidencias, todas o ninguna (el modal de precios
@@ -26,5 +27,20 @@ export async function registrarDecisiones(pool: pg.Pool, usuarioId: string, auto
       await insertarDecision(cliente, usuarioId, autorId, d);
       await cliente.query(`insert into auditoria (usuario_id, accion, objetivo, datos) values ($1, 'decision', $2, $3)`, [autorId, d.clave, JSON.stringify(d)]);
     }
+  });
+}
+
+/** Lo que resulta de revisar cambios: las decisiones a guardar y las que reemplazan; con un error no se guarda nada. */
+export type CambiosRevisados = Readonly<{ errores: readonly string[]; decisiones: readonly Decision[]; anular: readonly string[] }>;
+
+/** Revisa y guarda cambios juntos, todos o ninguno, con el titular bloqueado: dos a la vez no se pisan. */
+export async function guardarCambios(usuarioId: string, autorId: string, accion: string, cambios: unknown, revisar: (t: Titular, cerrados: ReadonlySet<string>) => CambiosRevisados, ahora: Date) {
+  await transaccion(async (cliente) => {
+    await cliente.query('select 1 from usuarios where id = $1 for no key update', [usuarioId]);
+    const { errores, decisiones, anular } = revisar(await cargarTitular(cliente, usuarioId, ahora), await periodosCerrados(cliente, usuarioId));
+    if (errores.length) throw new ErrorApp(422, 'CAMBIO_INVALIDO', errores.length > 1 ? `${errores[0]} (Y ${errores.length - 1} más.)` : errores[0]);
+    await anularDecisiones(cliente, usuarioId, anular);
+    for (const d of decisiones) await insertarDecision(cliente, usuarioId, autorId, d);
+    await cliente.query(`insert into auditoria (usuario_id, accion, objetivo, datos) values ($1, $2, $3, $4)`, [autorId, accion, anular[0], JSON.stringify({ titular: usuarioId, cambios })]);
   });
 }

@@ -1,5 +1,5 @@
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
-import type { MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
+import type { DineroDecidido } from '../Dinero/detectar-movimientos-de-dinero';
 import { claves } from '../Incidencias/claves';
 import type { LineaDelLibro } from './repartir-resultado';
 
@@ -30,7 +30,7 @@ const TIPO_DE_COBERTURA = { ready: 'trade', unmatched: 'sin_cobertura', conflict
 export function armarLibro(
   coberturas: readonly Cobertura[],
   propsSinBroker: readonly (readonly TradeClasificado[])[],
-  dinero: readonly MovimientoDeDinero[],
+  dinero: readonly DineroDecidido[],
 ): MovimientoDelLibro[] {
   const sinSaldo: Omit<MovimientoDelLibro, 'saldoDespuesCentavos'>[] = [
     ...coberturas.map((c) => ({
@@ -49,10 +49,17 @@ export function armarLibro(
       resultadoCentavos: 0,
       lineas: [...new Set(grupo.map((t) => t.accountName))].sort().map((cuenta) => ({ cuenta, centavos: 0 })),
     })),
-    ...dinero.flatMap((m) => [
-      ...(m.tradeNoInformadoCentavos ? [{ tipo: 'trade_no_informado' as const, clave: `${claves.dinero(m)}:trade`, fecha: m.hasta, cuentaBroker: m.cuenta, resultadoCentavos: m.tradeNoInformadoCentavos, lineas: [] }] : []),
-      ...(m.efectivoCentavos ? [{ tipo: m.efectivoCentavos > 0 ? 'deposito' as const : 'retiro' as const, clave: claves.dinero(m), fecha: m.hasta, cuentaBroker: m.cuenta, resultadoCentavos: m.efectivoCentavos, lineas: [] }] : []),
-    ]),
+    ...dinero.flatMap((m) => {
+      const base = { fecha: m.at, cuentaBroker: m.cuenta, lineas: [] };
+      const porDinero = (centavos: number) => centavos > 0 ? 'deposito' as const : 'retiro' as const;
+      const trades = m.tradeNoInformadoCentavos + (m.registrado?.tradesCentavos ?? 0);
+      const registrado = m.registrado?.dineroCentavos ?? 0;
+      return [
+        ...(trades ? [{ ...base, tipo: 'trade_no_informado' as const, clave: claves.noInformados(m), resultadoCentavos: trades }] : []),
+        ...(registrado ? [{ ...base, tipo: porDinero(registrado), clave: claves.dinero(m), resultadoCentavos: registrado }] : []),
+        ...(m.pendienteCentavos ? [{ ...base, tipo: porDinero(m.pendienteCentavos), clave: claves.pendiente(m), resultadoCentavos: m.pendienteCentavos }] : []),
+      ];
+    }),
   ].sort((a, b) => a.fecha.localeCompare(b.fecha));
 
   // Saldo de apertura: el saldo de cada cuenta broker antes de su primer trade.
