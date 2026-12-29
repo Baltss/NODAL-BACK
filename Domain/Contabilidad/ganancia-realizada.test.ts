@@ -59,6 +59,15 @@ describe('calcularGananciaRealizada', () => {
     expect(r.cadenas.map((c) => [c.cuentas[0], c.heredada, c.sinPrecio])).toEqual([['N', false, true], ['H', true, false]]);
   });
 
+  it('una que ya tenía y se vio después (PC apagada) es heredada: sin precio, y su ganancia recupera el arrastre', () => {
+    const cuentas = [vida('T', { estado: 'quemada', quemadaAt: '2026-12-05T16:00:00Z' })];
+    const datos = { partida: { at: PARTIDA.at, arrastreHeredadoCentavos: 300_000 }, cuentas, libro: [linea('2026-12-05T16:00:00Z', 'T', 120_000)], payouts: [], precios: sin({ T: 13_510 }) };
+    const total = (r: ReturnType<typeof calcularGananciaRealizada>) => r.eventos.reduce((t, e) => t + e.centavos, 0);
+    expect(total(calcularGananciaRealizada({ ...datos, yaLasTenia: new Set(['T']) }))).toBe(120_000 - 300_000);
+    expect(calcularGananciaRealizada({ ...datos, yaLasTenia: new Set(['T']) }).eventos).toContainEqual({ fecha: '2026-12-05T16:00:00Z', cadena: 'T', tipo: 'arrastre_recuperado', centavos: -120_000 });
+    expect(calcularGananciaRealizada(datos).cadenas[0].heredada).toBe(false);
+  });
+
   it('una funded sin evaluación conocida viene de antes: no se le pide precio', () => {
     const funded = vida('F', { programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded', tamanoCentavos: 5_000_000 } });
     expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: sin() }).cadenas[0]).toMatchObject({ sinPrecio: false, heredada: false });

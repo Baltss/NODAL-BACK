@@ -9,6 +9,8 @@ import { CambiarBroker_CTS, OBR_Broker_CTS } from '../Controllers/Broker/CTS_Bro
 import { CambiarCuentas_CTS, OBR_Cuentas_CTS } from '../Controllers/Cuentas/CTS_Cuentas';
 import { CambiarBilleteras_CTS, OBR_Contabilidad_CTS } from '../Controllers/Contabilidad/CTS_Contabilidad';
 import { OBR_Inicio_CTS } from '../Controllers/Inicio/CTS_Inicio';
+import { CambiarIdentidades_CTS, CrearInstalador_CTS, DescargarInstalador_CTS, OBR_Identidades_CTS } from '../Controllers/Identidades/CTS_Identidades';
+import { CorregirArrastre_CTS, HacerPuntoDePartida_CTS, OBR_PuntoDePartida_CTS } from '../Controllers/Partida/CTS_PuntoDePartida';
 import { exigirConector } from '../Middlewares/conector';
 import { exigirSesion } from '../Middlewares/sesion';
 
@@ -40,5 +42,12 @@ router.post('/api/broker/cambios', exigirSesion, CambiarBroker_CTS);
 router.get('/api/contabilidad', exigirSesion, OBR_Contabilidad_CTS);
 router.post('/api/contabilidad/cambios', exigirSesion, CambiarBilleteras_CTS);
 router.get('/api/inicio', exigirSesion, OBR_Inicio_CTS);
+router.get('/api/punto-de-partida', exigirSesion, OBR_PuntoDePartida_CTS);
+router.post('/api/punto-de-partida', exigirSesion, HacerPuntoDePartida_CTS);
+router.post('/api/punto-de-partida/arrastre', exigirSesion, CorregirArrastre_CTS);
+router.get('/api/identidades', exigirSesion, OBR_Identidades_CTS);
+router.post('/api/identidades/cambios', exigirSesion, CambiarIdentidades_CTS);
+router.post('/api/instalador', exigirSesion, CrearInstalador_CTS);
+router.get('/api/instalador/:codigo', DescargarInstalador_CTS);
 
 export default router;

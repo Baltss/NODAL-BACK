@@ -20,6 +20,16 @@ export async function insertarCodigo(cliente: Cliente, codigoHash: string, usuar
     [codigoHash, usuarioId, identidadId, expiraAt]);
 }
 
+export async function codigoVigente(cliente: Cliente, codigoHash: string) {
+  return (await cliente.query('select 1 from codigos_enlace where codigo_hash = $1 and usado_at is null and expira_at > now()', [codigoHash])).rowCount === 1;
+}
+
+/** Las PCs de una identidad dejan de poder mandar datos, y los instaladores que no se usaron dejan de servir. */
+export async function revocarConectoresDeIdentidad(cliente: Cliente, identidadId: string) {
+  await cliente.query('update conectores set revocado_at = now() where identidad_id = $1 and revocado_at is null', [identidadId]);
+  await cliente.query('update codigos_enlace set usado_at = now() where identidad_id = $1 and usado_at is null', [identidadId]);
+}
+
 export async function insertarConector(cliente: Cliente, usuarioId: string, identidadId: string | null, version: string) {
   const { rows } = await cliente.query<{ id: string }>(
     `insert into conectores (usuario_id, identidad_id, version, ultima_senal_at) values ($1, $2, $3, now()) returning id`,

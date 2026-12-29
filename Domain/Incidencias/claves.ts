@@ -25,6 +25,7 @@ export const claves = {
   plan: (cuenta: string) => `plan:${cuenta}`,
   quema: (cuenta: string) => `quema:${cuenta}`,
   numerica: (cuenta: string) => `numerica:${cuenta}`,
+  heredada: (cuenta: string) => `heredada:${cuenta}`,
   partida: 'punto_de_partida',
   precio: (cuenta: string) => `precio:${cuenta}`,
 };

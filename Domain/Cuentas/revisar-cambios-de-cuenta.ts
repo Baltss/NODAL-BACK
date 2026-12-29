@@ -15,10 +15,12 @@ export type CambioDeCuenta =
   | Readonly<{ tipo: 'plan'; cuenta: string; plan: 'Growth' | 'Pro' }>
   | Readonly<{ tipo: 'piso'; cuenta: string; centavos: number }>
   | Readonly<{ tipo: 'quemada'; cuenta: string }>
+  /** Es de antes del punto de partida: su PC estaba apagada. No lleva precio. */
+  | Readonly<{ tipo: 'ya_la_tenia'; cuenta: string }>
   /** Vuelve atrás una de estas decisiones. */
   | Readonly<{ tipo: 'deshacer'; clave: string }>;
 
-const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada']);
+const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'ya_la_tenia']);
 const enPantalla = (dia: string) => dia.split('-').reverse().join('/');
 const plata = (centavos: number) => `US$ ${(centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
 
@@ -45,7 +47,7 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
   const cuandoCuenta = (clave: string) => {
     const cuenta = cuentas.get(clave.slice(clave.indexOf(':') + 1));
     return clave.startsWith('payout:') ? payouts.get(clave)?.at ?? null
-      : clave.startsWith('precio:') ? cuenta?.primeraVezAt ?? null
+      : clave.startsWith('precio:') || clave.startsWith('heredada:') ? cuenta?.primeraVezAt ?? null
       : clave.startsWith('quema:') ? cuenta?.quemadaAt ?? cuenta?.ultimaVezAt ?? null : null;
   };
 
@@ -89,6 +91,10 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
       clave = claves.quema(c.cuenta);
       if (!['viva', 'desaparecida'].includes(cuenta!.estado)) error = `${c.cuenta} ya está cerrada.`;
       nueva = { solucion: 'marcar_quemada', datos: {}, motivo: 'Marcada como quemada en Cuentas prop' };
+    } else if (c.tipo === 'ya_la_tenia') {
+      clave = claves.heredada(c.cuenta);
+      if (!datos.compradas.has(c.cuenta)) error = `${c.cuenta} no figura como comprada.`;
+      nueva = { solucion: 'ya_la_tenia', datos: {}, motivo: 'La tenía antes del punto de partida' };
     } else {
       clave = c.clave;
       if (!datos.decisiones.some((d) => d.clave === clave && DE_CUENTAS.has(d.solucion))) error = 'Ese cambio ya se deshizo. Actualizá la página.';
@@ -99,6 +105,8 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
     if (!error && anular.has(clave)) error = 'Hay dos cambios para lo mismo.';
     if (error) { errores.push(error); continue; }
     anular.add(clave);
+    // Si la tenía, el precio que se le había cargado ya está en el arrastre.
+    if (c.tipo === 'ya_la_tenia') anular.add(claves.precio(c.cuenta));
     if (nueva) decisiones.push({ clave, ...nueva });
   }
   return { errores, decisiones, anular: [...anular] };

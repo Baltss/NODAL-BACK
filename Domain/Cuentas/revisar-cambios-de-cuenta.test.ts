@@ -37,6 +37,12 @@ describe('revisarCambiosDeCuenta', () => {
     for (const billetera of ['V', 'otra']) expect(error({ ...payout, billetera })).toMatch(/ya no existe/);
     expect(error({ tipo: 'precio', cuenta: 'A', centavos: 1, billetera: 'V' })).toMatch(/ya no existe/);
   });
+  it('"ya la tenía" saca el precio que se le había cargado; solo en cuentas que figuran como compradas', () => {
+    expect(revisar([{ tipo: 'ya_la_tenia', cuenta: 'A' }], { decisiones: [precio] })).toMatchObject({ errores: [], anular: ['heredada:A', 'precio:A'], decisiones: [{ clave: 'heredada:A', solucion: 'ya_la_tenia' }] });
+    expect(error({ tipo: 'ya_la_tenia', cuenta: 'B' })).toMatch(/no figura como comprada/);
+    expect(error({ tipo: 'ya_la_tenia', cuenta: 'A' }, { periodosCerrados: new Set(['2026-12']) })).toMatch(/ya está cerrado/);
+    expect(revisar([{ tipo: 'deshacer', clave: 'heredada:A' }], { decisiones: [{ clave: 'heredada:A', solucion: 'ya_la_tenia', datos: {}, motivo: 'x' }] }).errores).toEqual([]);
+  });
   it('el piso tiene que ser posible para el plan y estar debajo del saldo', () => {
     expect(revisar([{ tipo: 'piso', cuenta: 'A', centavos: 4_950_300 }]).decisiones[0]).toMatchObject({ solucion: 'confirmar_piso', datos: { pisoCentavos: 4_950_300, at: '2026-12-28T15:00:00.000Z' } });
     expect(error({ tipo: 'piso', cuenta: 'A', centavos: 4_799_999 })).toMatch(/entre US\$ 48\.000,00 y US\$ 50\.100,00/);

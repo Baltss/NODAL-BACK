@@ -63,25 +63,6 @@ export function resolverIncidencias(incidencias: readonly Incidencia[], decision
   return incidencias.map((i) => ({ ...i, estado: decididas.has(i.clave) ? 'resuelta' as const : i.estado, decision: decididas.get(i.clave) ?? null }));
 }
 
-/** Tienen su propia revisión: los trades en Services/Operaciones, las cuentas en Services/Cuentas y el dinero en Services/Broker. */
-const CON_REVISION_PROPIA: ReadonlySet<Solucion> = new Set<Solucion>(['conciliar', 'eliminar', 'cerrar_trade', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'confirmar_movimiento']);
-
-/** Valida una decisión contra la incidencia vigente: solo se acepta una salida que la incidencia ofrece. */
-export function validarDecision(incidencias: readonly Incidencia[], decision: Decision): string | null {
-  const incidencia = incidencias.find((i) => i.clave === decision.clave);
-  if (!incidencia) return 'No existe esa incidencia (puede que ya se haya resuelto).';
-  if (!incidencia.soluciones.includes(decision.solucion)) return 'Esa solución no corresponde a esta incidencia.';
-  if (!decision.motivo.trim()) return 'Falta el motivo.';
-  if (CON_REVISION_PROPIA.has(decision.solucion)) return 'Eso se corrige desde Operaciones, Cuentas prop o Broker.';
-  if (decision.solucion === 'indicar_cuenta_funded' && !decision.datos.funded) return 'Indicá la cuenta funded.';
-  if (decision.solucion === 'confirmar_tipo_de_cuenta' && !decision.datos.tipo) return 'Indicá si la cuenta es broker o prop.';
-  const centavos = (v: number | undefined) => Number.isSafeInteger(v) && v! >= 0;
-  if (decision.solucion === 'cargar_precio' && !centavos(decision.datos.precioCentavos)) return 'El precio tiene que ser un importe en centavos, 0 o más.';
-  if (decision.solucion === 'confirmar_punto_de_partida' && !centavos(decision.datos.arrastreHeredadoCentavos)) return 'El arrastre heredado tiene que ser un importe en centavos, 0 o más.';
-  if (decision.solucion === 'confirmar_punto_de_partida' && !decision.datos.at) return 'Falta el momento del punto de partida.';
-  return null;
-}
-
 /** La evaluación que el trader indicó que pasó a una funded queda vinculada a ella. */
 export function aplicarDecisionesALasCuentas(vidas: readonly VidaDeCuenta[], decisiones: readonly Decision[]): VidaDeCuenta[] {
   const pases = new Map(decisiones.filter((d) => d.solucion === 'indicar_cuenta_funded' && d.datos.funded)
@@ -125,6 +106,10 @@ export function puntoDePartida(decisiones: readonly Decision[]): PuntoDePartida 
   const d = decisiones.find((x) => x.solucion === 'confirmar_punto_de_partida');
   return d ? { at: d.datos.at!, arrastreHeredadoCentavos: d.datos.arrastreHeredadoCentavos! } : null;
 }
+
+/** Cuentas que el trader ya tenía al hacer su punto de partida, aunque se vieron después. */
+export const yaLasTenia = (decisiones: readonly Decision[]): ReadonlySet<string> =>
+  new Set(decisiones.filter((d) => d.solucion === 'ya_la_tenia').map((d) => d.clave.replace(/^heredada:/, '')));
 
 /** Precio de compra cargado por cuenta. */
 export function preciosCargados(decisiones: readonly Decision[]): ReadonlyMap<string, number> {

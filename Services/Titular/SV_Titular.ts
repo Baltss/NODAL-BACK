@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, yaLasTenia, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { armarBilleteras, armarFlujos, type Billetera, type MovimientoCargado } from '../../Domain/Billeteras/armar-billeteras';
 import { calcularGananciaRealizada } from '../../Domain/Contabilidad/ganancia-realizada';
 import { detectarMovimientosDeDinero } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
@@ -40,7 +40,7 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
   const libro = partida ? armarLibro(coberturas, propsSinBroker, dinero).filter((m) => m.fecha > partida.at) : [];
   const payoutsDecididos = aplicarDecisionesALosPayouts(payouts, decisiones);
   const realizado = partida
-    ? calcularGananciaRealizada({ partida, cuentas, libro, payouts: payoutsDecididos, precios: preciosCargados(decisiones) })
+    ? calcularGananciaRealizada({ partida, cuentas, libro, payouts: payoutsDecididos, precios: preciosCargados(decisiones), yaLasTenia: yaLasTenia(decisiones) })
     : { eventos: [], cadenas: [], arrastrePendienteCentavos: 0 };
   const primeraVez = new Map(cuentas.map((c) => [c.cuenta, c.primeraVezAt]));
   const flujos = partida ? armarFlujos({ partidaAt: partida.at, libro, payouts: payoutsDecididos, decisiones, movimientos: contable.movimientos,
@@ -49,7 +49,7 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
   return {
     trades, eliminados, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro, partida, realizado, flujos,
     billeteras: armarBilleteras(contable.billeteras, contable.movimientos, flujos),
-    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, { libro, cuentas, payouts: payoutsDecididos, partida, realizado, comisionBps: contable.comisionBps }),
+    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, { libro, cuentas, yaLasTenia: yaLasTenia(decisiones), payouts: payoutsDecididos, partida, realizado, comisionBps: contable.comisionBps }),
     incidencias: resolverIncidencias(armarIncidencias({ coberturas, propsSinBroker, dinero, cuentas, payouts, abiertos,
       cuentasNumericas: cuentasBroker.filter((c) => !confirmados.has(c)), partidaAt: partida?.at ?? null,
       cuentasSinPrecio: cuentas.filter((c) => sinPrecio.has(c.cuenta)) }, ahora), decisiones),

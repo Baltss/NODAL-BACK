@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Incidencia } from '../Incidencias/armar-incidencias';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlDinero, resolverIncidencias, tiposConfirmados, validarDecision, type Decision } from './aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlDinero, resolverIncidencias, tiposConfirmados, type Decision } from './aplicar-decisiones';
 
 const decision = (clave: string, solucion: Decision['solucion'], datos: Decision['datos'] = {}): Decision => ({ clave, solucion, datos, motivo: 'probado' });
 
@@ -18,17 +18,8 @@ describe('aplicarDecisionesAlDinero', () => {
   });
 });
 
-describe('validarDecision y resolverIncidencias', () => {
+describe('resolverIncidencias', () => {
   const incidencia = { clave: 'payout:LFF@t', codigo: 'payout', soluciones: ['confirmar_payout', 'no_es_payout'], estado: 'abierta' } as unknown as Incidencia;
-
-  it('solo acepta una salida que la incidencia ofrece', () => {
-    expect(validarDecision([incidencia], decision('payout:LFF@t', 'confirmar_payout'))).toBeNull();
-    expect(validarDecision([incidencia], decision('payout:LFF@t', 'cargar_precio'))).toBe('Esa solución no corresponde a esta incidencia.');
-    const sola = { ...incidencia, clave: 'cobertura:x', soluciones: ['conciliar'] } as Incidencia;
-    expect(validarDecision([sola], decision('cobertura:x', 'conciliar'))).toMatch(/desde Operaciones/);
-    expect(validarDecision([incidencia], decision('payout:otra', 'confirmar_payout'))).toMatch(/No existe/);
-    expect(validarDecision([incidencia], { ...decision('payout:LFF@t', 'confirmar_payout'), motivo: ' ' })).toBe('Falta el motivo.');
-  });
 
   it('una incidencia con decisión queda resuelta', () => {
     expect(resolverIncidencias([incidencia], [decision('payout:LFF@t', 'confirmar_payout')])[0].estado).toBe('resuelta');

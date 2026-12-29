@@ -71,7 +71,7 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
         diasOperados: v.diasOperados, identidad: identidadDe(v.cuenta), estado: v.estado, desde: v.primeraVezAt, cerradaAt: v.quemadaAt ?? (v.estado === 'viva' ? null : v.ultimaVezAt),
         saldoCentavos: v.saldoActualCentavos, pisoCentavos: v.pisoCentavos, faltaConfirmar: v.estado === 'viva' ? v.faltaConfirmar : null,
         vieneDe: v.vieneDe, pasoA: v.pasoA, arrastreCentavos: arrastre.get(v.cuenta) ?? null,
-        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null,
+        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null, yaLaTenia: decision.get(claves.heredada(v.cuenta))?.clave ?? null,
         // Lo último arriba; en un mismo instante, la quema después del trade que la causó.
         movimientos: movimientos.get(v.cuenta)!.sort((a, b) => b.at.localeCompare(a.at) || Number(b.tipo === 'quema') - Number(a.tipo === 'quema')),
       };

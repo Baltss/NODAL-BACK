@@ -16,7 +16,7 @@ const REFRESH_MS = 90 * 24 * 60 * 60 * 1000;
 const CODIGO_MS = 24 * 60 * 60 * 1000;
 const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-const normalizarCodigo = (codigo: string) => codigo.toUpperCase().replace(/[^A-Z0-9]/g, '');
+export const normalizarCodigo = (codigo: string) => codigo.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const versionLimpia = (v: unknown) => (typeof v === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(v.trim()) ? v.trim() : null);
 
 /** Código de un solo uso que va en el nombre del instalador. Se guarda solo su hash. */

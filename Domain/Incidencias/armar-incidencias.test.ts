@@ -47,6 +47,6 @@ describe('armarIncidencias', () => {
   it('un hecho anterior al punto de partida se ignora; una cuenta sin precio pide cargarlo', () => {
     const r = armarIncidencias({ ...vacio, partidaAt: '2026-12-18T16:00:00Z', coberturas: [sinCobertura],
       cuentasSinPrecio: [{ cuenta: 'LFE1', primeraVezAt: '2026-12-19T10:00:00Z' }] }, new Date('2026-12-19T11:00:00Z'));
-    expect(r).toMatchObject([{ codigo: 'precio_pendiente', clave: 'precio:LFE1', soluciones: ['cargar_precio'] }]);
+    expect(r).toMatchObject([{ codigo: 'precio_pendiente', clave: 'precio:LFE1', soluciones: ['cargar_precio', 'ya_la_tenia'] }]);
   });
 });

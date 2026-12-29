@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { revisarCambiosDeBilleteras, type CambioDeBilleteras } from '../../Domain/Billeteras/revisar-cambios-de-billeteras';
+import { revisarCambiosDeBilleteras, type CambioDeBilleteras, type Guardado } from '../../Domain/Billeteras/revisar-cambios-de-billeteras';
 import { plataDelPeriodo } from '../../Domain/Contabilidad/plata-del-periodo';
 import { periodoDe } from '../../Domain/Periodos/periodo';
 import { aperturaDelLibro } from '../../Domain/Periodos/resumir-periodo';
@@ -27,7 +27,7 @@ export async function contabilidadDelTitular(pool: pg.Pool, usuarioId: string, p
   const fechas = [...libro.map((m) => m.fecha), ...realizado.eventos.map((e) => e.fecha), ...flujos.map((f) => f.at), ...billeteras.lineas.map((l) => l.at)];
 
   return {
-    periodo, periodos: [...new Set([periodoDe(ahora), ...fechas.map(periodoDe)])].sort().reverse(), cerrado: cerrados.has(periodo), partidaAt: estado.partida?.at ?? null,
+    periodo, periodos: [...new Set([periodoDe(ahora), ...fechas.map(periodoDe)])].sort().reverse(), cerrado: cerrados.has(periodo), partidaAt: estado.partida?.at ?? null, arrastreDePartidaCentavos: estado.partida?.arrastreHeredadoCentavos ?? 0,
     ganancia: {
       realizadaCentavos: r.gananciaRealizadaCentavos, comisionCentavos: r.comisionCentavos, comisionEtiqueta: r.comisionEtiqueta, traderCentavos: r.gananciaTraderCentavos,
       abiertoCentavos: r.flotanteCentavos, arrastreHeredadoCentavos: r.arrastrePendienteCentavos, cuentasSinPrecio: r.cuentasSinPrecio, payoutsPendientes: r.payoutsPendientes,
@@ -44,18 +44,22 @@ export async function contabilidadDelTitular(pool: pg.Pool, usuarioId: string, p
   };
 }
 
+export async function guardarBilleteras(cliente: pg.PoolClient, usuarioId: string, autorId: string, guardar: readonly Guardado[]) {
+  for (const g of guardar) {
+    if (g.que === 'crear') await insertarMovimiento(cliente, autorId, { tipo: 'conteo', billetera: await insertarBilletera(cliente, usuarioId, g.nombre), destino: null, centavos: g.saldoCentavos, comisionCentavos: 0, at: g.at, nota: null });
+    else if (g.que === 'renombrar') await renombrarBilletera(cliente, g.billetera, g.nombre);
+    else if (g.que === 'dar_de_baja') await darDeBajaBilletera(cliente, g.billetera);
+    else if (g.que === 'mover') await insertarMovimiento(cliente, autorId, g.movimiento);
+    else if (g.que === 'anular') await anularMovimientos(cliente, g.movimientos);
+    else { await anularDecisiones(cliente, usuarioId, [g.decision.clave]); await insertarDecision(cliente, usuarioId, autorId, g.decision); }
+  }
+}
+
 export const cambiarBilleteras = (usuarioId: string, autorId: string, cambios: readonly CambioDeBilleteras[], ahora = new Date()) =>
   conTitularBloqueado(usuarioId, autorId, 'cambio_de_billeteras', cambios, async (cliente, { estado, decisiones, contable }, cerrados) => {
     const { errores, guardar } = revisarCambiosDeBilleteras(cambios,
       { billeteras: estado.billeteras, cargados: contable.movimientos, flujos: estado.flujos, decisiones, partidaAt: estado.partida?.at ?? null, periodosCerrados: cerrados }, ahora);
     rechazarErrores(errores);
-    for (const g of guardar) {
-      if (g.que === 'crear') await insertarMovimiento(cliente, autorId, { tipo: 'conteo', billetera: await insertarBilletera(cliente, usuarioId, g.nombre), destino: null, centavos: g.saldoCentavos, comisionCentavos: 0, at: g.at, nota: null });
-      else if (g.que === 'renombrar') await renombrarBilletera(cliente, g.billetera, g.nombre);
-      else if (g.que === 'dar_de_baja') await darDeBajaBilletera(cliente, g.billetera);
-      else if (g.que === 'mover') await insertarMovimiento(cliente, autorId, g.movimiento);
-      else if (g.que === 'anular') await anularMovimientos(cliente, g.movimientos);
-      else { await anularDecisiones(cliente, usuarioId, [g.decision.clave]); await insertarDecision(cliente, usuarioId, autorId, g.decision); }
-    }
+    await guardarBilleteras(cliente, usuarioId, autorId, guardar);
     return cambios[0].tipo;
   }, ahora);

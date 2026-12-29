@@ -48,6 +48,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   payouts: readonly PayoutDecidido[];
   partida?: PuntoDePartida | null;
   comisionBps?: number | null;
+  yaLasTenia?: ReadonlySet<string>;
   realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
 }>): ResumenDelPeriodo {
   const { libro, cuentas, payouts, partida, realizado } = datos;
@@ -76,7 +77,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
     payoutsPendientes: delPeriodo.filter((p) => !p.confirmado && p.cumpleRegla).length,
     // Las vivas al punto de partida son heredadas, no compras.
     cuentasCompradas: cuentas.filter((c) => c.programa.fase === 'Evaluation' && periodoDe(c.primeraVezAt) === periodo
-      && (!partida || c.primeraVezAt > partida.at)).length,
+      && (!partida || c.primeraVezAt > partida.at) && !datos.yaLasTenia?.has(c.cuenta)).length,
     cuentasQuemadas: cuentas.filter((c) => c.quemadaAt && periodoDe(c.quemadaAt) === periodo).length,
     pasesAFunded: cuentas.filter((c) => c.estado === 'paso_a_funded' && periodoDe(c.ultimaVezAt) === periodo).length,
     gananciaRealizadaCentavos: ganancia,

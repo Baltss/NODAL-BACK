@@ -15,7 +15,7 @@ export type EventoRealizado = Readonly<{
 
 export type Cadena = Readonly<{
   cuentas: readonly string[];
-  /** Viva al punto de partida: sin precio, y su ganancia recupera primero el arrastre heredado. */
+  /** La tenía al punto de partida: sin precio, y su ganancia recupera primero el arrastre heredado. */
   heredada: boolean;
   /** Evaluación comprada después del punto de partida, sin precio cargado. Una funded sin evaluación conocida viene de antes. */
   sinPrecio: boolean;
@@ -39,6 +39,8 @@ export function calcularGananciaRealizada(datos: Readonly<{
   libro: readonly MovimientoDelLibro[];
   payouts: readonly PayoutDecidido[];
   precios: ReadonlyMap<string, number>;
+  /** Vistas después del punto de partida, pero que el trader ya tenía. */
+  yaLasTenia?: ReadonlySet<string>;
 }>): { eventos: EventoRealizado[]; cadenas: Cadena[]; arrastrePendienteCentavos: number } {
   const porCuenta = new Map(datos.cuentas.map((c) => [c.cuenta, c]));
   const eventos: EventoRealizado[] = [];
@@ -48,7 +50,7 @@ export function calcularGananciaRealizada(datos: Readonly<{
     const vidas: VidaDeCuenta[] = [inicio];
     while (vidas.at(-1)!.pasoA && porCuenta.has(vidas.at(-1)!.pasoA!)) vidas.push(porCuenta.get(vidas.at(-1)!.pasoA!)!);
     const nombres = new Set(vidas.map((v) => v.cuenta));
-    const heredada = inicio.primeraVezAt <= datos.partida.at;
+    const heredada = inicio.primeraVezAt <= datos.partida.at || Boolean(datos.yaLasTenia?.has(inicio.cuenta));
     const precio = heredada ? 0 : datos.precios.get(inicio.cuenta);
     const ultima = vidas.at(-1)!;
 
