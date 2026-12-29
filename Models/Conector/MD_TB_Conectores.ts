@@ -2,26 +2,29 @@ import type pg from 'pg';
 import type { Instalacion } from '../../Domain/Conectores/estado-de-conectores';
 
 type Cliente = pg.Pool | pg.PoolClient;
+/** Qué instala el código. Uno no sirve para el otro. */
+export type ParaQue = 'conector' | 'mimical';
 
 /** Usa un código de enlace (una sola vez, vigente, de un usuario activo). Devuelve a quién pertenece. */
-export async function canjearCodigo(cliente: Cliente, codigoHash: string) {
+export async function canjearCodigo(cliente: Cliente, codigoHash: string, para: ParaQue = 'conector') {
   const { rows } = await cliente.query<{ usuario_id: string; identidad_id: string | null }>(
     `update codigos_enlace c set usado_at = now()
        from usuarios u
-      where c.codigo_hash = $1 and c.usado_at is null and c.expira_at > now() and u.id = c.usuario_id and u.estado = 'activo'
+      where c.codigo_hash = $1 and c.para = $2 and c.usado_at is null and c.expira_at > now() and u.id = c.usuario_id and u.estado = 'activo'
       returning c.usuario_id, c.identidad_id`,
-    [codigoHash]
+    [codigoHash, para]
   );
   return rows[0] ?? null;
 }
 
-export async function insertarCodigo(cliente: Cliente, codigoHash: string, usuarioId: string, identidadId: string | null, expiraAt: string) {
-  await cliente.query(`insert into codigos_enlace (codigo_hash, usuario_id, identidad_id, expira_at) values ($1, $2, $3, $4)`,
-    [codigoHash, usuarioId, identidadId, expiraAt]);
+export async function insertarCodigo(cliente: Cliente, codigoHash: string, usuarioId: string, identidadId: string | null, expiraAt: string, para: ParaQue) {
+  await cliente.query(`insert into codigos_enlace (codigo_hash, usuario_id, identidad_id, expira_at, para) values ($1, $2, $3, $4, $5)`,
+    [codigoHash, usuarioId, identidadId, expiraAt, para]);
 }
 
-export async function codigoVigente(cliente: Cliente, codigoHash: string) {
-  return (await cliente.query('select 1 from codigos_enlace where codigo_hash = $1 and usado_at is null and expira_at > now()', [codigoHash])).rowCount === 1;
+/** Para quién es un código que todavía se puede usar. */
+export async function codigoVigente(cliente: Cliente, codigoHash: string, para: ParaQue) {
+  return (await cliente.query<{ identidad_id: string | null }>('select identidad_id from codigos_enlace where codigo_hash = $1 and para = $2 and usado_at is null and expira_at > now()', [codigoHash, para])).rows[0] ?? null;
 }
 
 /** Las PCs de una identidad dejan de poder mandar datos, y los instaladores que no se usaron dejan de servir. */

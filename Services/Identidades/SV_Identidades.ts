@@ -2,8 +2,9 @@ import type pg from 'pg';
 import { estadoDeConectores } from '../../Domain/Conectores/estado-de-conectores';
 import { errorDeIdentidad, noSeOpera, type CambioDeIdentidad } from '../../Domain/Identidades/revisar-cambios-de-identidades';
 import { ErrorApp } from '../../Middlewares/errores';
-import { codigoVigente, instalacionesDeUsuario, revocarConectoresDeIdentidad } from '../../Models/Conector/MD_TB_Conectores';
+import { codigoVigente, instalacionesDeUsuario, revocarConectoresDeIdentidad, type ParaQue } from '../../Models/Conector/MD_TB_Conectores';
 import { cambiarEstadoDeIdentidad, darDeBajaIdentidad, identidadDeCadaPC, identidadesActivas, insertarIdentidad, renombrarIdentidad, type EstadoDeIdentidad } from '../../Models/Identidades/MD_TB_Identidades';
+import { revocarMimicalDeIdentidad } from '../../Models/Mimical/MD_TB_Mimical';
 import { hashSecreto } from '../../Security/secretos';
 import { crearCodigoDeEnlace, normalizarCodigo } from '../Conector/SV_Conector';
 import { leerInstalador, VERSION_CONECTOR } from '../Conector/SV_Actualizacion';
@@ -33,7 +34,13 @@ export async function identidadesDelTitular(pool: pg.Pool, usuarioId: string, ah
 
 async function ponerEstado(cliente: pg.PoolClient, identidadId: string, estado: EstadoDeIdentidad) {
   await cambiarEstadoDeIdentidad(cliente, identidadId, estado);
-  if (noSeOpera(estado)) await revocarConectoresDeIdentidad(cliente, identidadId);
+  if (noSeOpera(estado)) await apagarIdentidad(cliente, identidadId);
+}
+
+/** Su PC deja de mandar datos y su Mimical no empieza ciclos nuevos. */
+async function apagarIdentidad(cliente: pg.PoolClient, identidadId: string) {
+  await revocarConectoresDeIdentidad(cliente, identidadId);
+  await revocarMimicalDeIdentidad(cliente, identidadId);
 }
 
 /** Después de marcar cuentas como pasadas a Live: la identidad que se quedó sin cuentas vivas tampoco se opera más. */
@@ -54,20 +61,20 @@ export const cambiarIdentidad = (usuarioId: string, autorId: string, cambio: Cam
     else if (cambio.tipo === 'renombrar') await renombrarIdentidad(cliente, cambio.identidad, cambio.nombre.trim());
     else {
       await darDeBajaIdentidad(cliente, cambio.identidad);
-      await revocarConectoresDeIdentidad(cliente, cambio.identidad);
+      await apagarIdentidad(cliente, cambio.identidad);
     }
     return cambio.identidad;
   }, ahora);
 
 /** Un código nuevo para la PC del trader o de una de sus identidades. */
-export async function codigoParaInstalar(pool: pg.Pool, usuarioId: string, identidadId: string | null, ahora = new Date()) {
+export async function codigoParaInstalar(pool: pg.Pool, usuarioId: string, identidadId: string | null, para: ParaQue = 'conector') {
   if (identidadId !== null && !(await identidadesActivas(pool, usuarioId)).some((i) => i.id === identidadId && !noSeOpera(i.estado))) throw new ErrorApp(422, 'IDENTIDAD_INVALIDA', 'Esa identidad no está activa. Actualizá la página.');
-  return crearCodigoDeEnlace(pool, usuarioId, identidadId, ahora);
+  return crearCodigoDeEnlace(pool, usuarioId, identidadId, para);
 }
 
 /** El instalador para un código que todavía sirve. Bajarlo no lo gasta: se usa recién al instalar. null si venció, se usó o no existe. */
 export async function instaladorPara(pool: pg.Pool, codigo: string) {
   const limpio = normalizarCodigo(codigo);
-  const exe = limpio.length === 8 && await codigoVigente(pool, hashSecreto(limpio)) ? await leerInstalador() : null;
+  const exe = limpio.length === 8 && await codigoVigente(pool, hashSecreto(limpio), 'conector') ? await leerInstalador() : null;
   return exe && { exe, nombre: `NODAL-Conector-V2-ENLACE-${limpio}.exe` };
 }

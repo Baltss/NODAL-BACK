@@ -3,7 +3,7 @@ import { db } from '../../DataBase/db';
 import type { CambioDeIdentidad } from '../../Domain/Identidades/revisar-cambios-de-identidades';
 import { ESTADOS_DE_IDENTIDAD } from '../../Models/Identidades/MD_TB_Identidades';
 import { cambiarIdentidad, codigoParaInstalar, identidadesDelTitular, instaladorPara } from '../../Services/Identidades/SV_Identidades';
-import { leerCambios, leerUno, texto, uuid } from '../leer-pedido';
+import { leerCambios, leerIdentidad, texto, uuid } from '../leer-pedido';
 
 function leerCambio({ tipo, identidad, nombre, estado }: Record<string, unknown>): CambioDeIdentidad | null {
   const corto = texto(nombre) && nombre.length <= 60;
@@ -26,8 +26,7 @@ export const CambiarIdentidades_CTS = async (req: Request, res: Response) => {
 
 /** Código para instalar el conector en una PC: con él se arma el enlace de descarga. */
 export const CrearInstalador_CTS = async (req: Request, res: Response) => {
-  const { identidad } = leerUno(req.body, ({ identidad: i }) => i === null || uuid(i) ? { identidad: i } : null);
-  res.set('Cache-Control', 'no-store').status(201).json({ ok: true, codigo: await codigoParaInstalar(db(), res.locals.usuarioId, identidad) });
+  res.set('Cache-Control', 'no-store').status(201).json({ ok: true, codigo: await codigoParaInstalar(db(), res.locals.usuarioId, leerIdentidad(req.body)) });
 };
 
 /** Sin sesión: el enlace se abre en la PC de la identidad, que no tiene la cuenta del trader. El código es la autorización. */

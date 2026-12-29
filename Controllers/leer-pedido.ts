@@ -15,6 +15,9 @@ export function leerUno<T>(body: unknown, leer: (c: Record<string, unknown>) => 
   return leido;
 }
 
+/** Para quién es un instalador: una identidad, o null si es la PC del trader. */
+export const leerIdentidad = (body: unknown) => leerUno(body, ({ identidad: i }) => i === null || uuid(i) ? { identidad: i } : null).identidad;
+
 /** Lee `{ cambios: [...] }`, de 1 a `tope`; si alguno no tiene la forma esperada, se rechaza todo. */
 export function leerCambios<T>(body: unknown, leer: (c: Record<string, unknown>) => T | null, tope = 200): T[] {
   const cambios = (body as { cambios?: unknown } | undefined)?.cambios;

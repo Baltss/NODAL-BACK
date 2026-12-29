@@ -11,6 +11,7 @@ import { CambiarBilleteras_CTS, OBR_Contabilidad_CTS } from '../Controllers/Cont
 import { OBR_Inicio_CTS } from '../Controllers/Inicio/CTS_Inicio';
 import { CambiarIdentidades_CTS, CrearInstalador_CTS, DescargarInstalador_CTS, OBR_Identidades_CTS } from '../Controllers/Identidades/CTS_Identidades';
 import { CorregirArrastre_CTS, HacerPuntoDePartida_CTS, OBR_PuntoDePartida_CTS } from '../Controllers/Partida/CTS_PuntoDePartida';
+import { CrearCodigoDeMimical_CTS, DescargarMimical_CTS, OBR_Mimical_CTS, ValidarMimical_CTS, VincularMimical_CTS } from '../Controllers/Mimical/CTS_Mimical';
 import { exigirConector } from '../Middlewares/conector';
 import { exigirSesion } from '../Middlewares/sesion';
 
@@ -27,6 +28,10 @@ router.post(`${ninja}/heartbeat`, exigirConector, Latido_CTS);
 router.post(`${ninja}/ingest`, exigirConector, RecibirInventario_CTS);
 router.post(`${ninja}/telemetry/v2`, exigirConector, RecibirTelemetria_CTS);
 router.post(`${ninja}/update`, exigirConector, Actualizacion_CTS);
+
+// Contrato de Mimical, el copiador de órdenes.
+router.post('/api/integrations/mimical/activate', VincularMimical_CTS);
+router.post('/api/integrations/mimical/validate', ValidarMimical_CTS);
 
 router.get('/api/sesion', OBR_Sesion_CTS);
 router.post('/api/sesion', Entrar_CTS);
@@ -49,5 +54,8 @@ router.get('/api/identidades', exigirSesion, OBR_Identidades_CTS);
 router.post('/api/identidades/cambios', exigirSesion, CambiarIdentidades_CTS);
 router.post('/api/instalador', exigirSesion, CrearInstalador_CTS);
 router.get('/api/instalador/:codigo', DescargarInstalador_CTS);
+router.get('/api/mimical', exigirSesion, OBR_Mimical_CTS);
+router.post('/api/mimical', exigirSesion, CrearCodigoDeMimical_CTS);
+router.get('/api/mimical/:codigo', DescargarMimical_CTS);
 
 export default router;

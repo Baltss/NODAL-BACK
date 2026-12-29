@@ -6,7 +6,7 @@ import { esInventario, normalizarInventario } from '../../Domain/Cuentas/validar
 import { esLoteTelemetria, normalizarLoteTelemetria, type EventoTelemetria } from '../../Domain/Trades/validar-telemetria';
 import {
   asignarIdentidad, canjearCodigo, conectorPorAcceso, guardarEventoTelemetria, guardarSesion, insertarCodigo,
-  insertarConector, registrarSenal, renovarAcceso
+  insertarConector, registrarSenal, renovarAcceso, type ParaQue
 } from '../../Models/Conector/MD_TB_Conectores';
 import { insertarInventarios } from '../../Models/Ninja/MD_TB_NinjaInventarios';
 import { hashSecreto, nuevoToken } from '../../Security/secretos';
@@ -17,12 +17,12 @@ const CODIGO_MS = 24 * 60 * 60 * 1000;
 const ALFABETO = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 export const normalizarCodigo = (codigo: string) => codigo.toUpperCase().replace(/[^A-Z0-9]/g, '');
-const versionLimpia = (v: unknown) => (typeof v === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(v.trim()) ? v.trim() : null);
+export const versionLimpia = (v: unknown) => (typeof v === 'string' && /^[0-9A-Za-z._-]{1,40}$/.test(v.trim()) ? v.trim() : null);
 
-/** Código de un solo uso que va en el nombre del instalador. Se guarda solo su hash. */
-export async function crearCodigoDeEnlace(pool: pg.Pool, usuarioId: string, identidadId: string | null, ahora = new Date()) {
+/** Código de un solo uso para instalar el conector (va en el nombre del instalador) o Mimical (se escribe en su ventana). Se guarda solo su hash. */
+export async function crearCodigoDeEnlace(pool: pg.Pool, usuarioId: string, identidadId: string | null, para: ParaQue = 'conector', ahora = new Date()) {
   const codigo = Array.from({ length: 8 }, () => ALFABETO[randomInt(ALFABETO.length)]).join('');
-  await insertarCodigo(pool, hashSecreto(codigo), usuarioId, identidadId, new Date(ahora.getTime() + CODIGO_MS).toISOString());
+  await insertarCodigo(pool, hashSecreto(codigo), usuarioId, identidadId, new Date(ahora.getTime() + CODIGO_MS).toISOString(), para);
   return codigo;
 }
 
