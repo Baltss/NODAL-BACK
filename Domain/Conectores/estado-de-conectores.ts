@@ -1,8 +1,10 @@
 /** Una instalación del conector, tal como está guardada. */
-export type Instalacion = Readonly<{ id: string; identidad: Readonly<{ id: string; nombre: string; color: string | null }> | null; version: string | null; ultimaSenalAt: string | null; creadoAt: string }>;
+export type Instalacion = Readonly<{ id: string; identidad: Readonly<{ id: string; nombre: string; color: string | null; estado: string }> | null; version: string | null; ultimaSenalAt: string | null; creadoAt: string }>;
 
 /** El conector da señal cada 15 segundos: con dos minutos sin ninguna, NinjaTrader está cerrado o sin internet. */
 const SIN_SENAL_MS = 120_000;
+
+const enPausa = (c: Pick<Instalacion, 'identidad'>) => c.identidad !== null && c.identidad.estado !== 'activa';
 
 /**
  * Las PCs que mandan datos. Reinstalar el conector crea otra instalación: de cada identidad vale la última que
@@ -17,5 +19,5 @@ export function estadoDeConectores(instalaciones: readonly Instalacion[], versio
     if (yaEsta.has(de) && !enLinea) return [];
     yaEsta.add(de);
     return [{ id: i.id, identidad: i.identidad, enLinea, ultimaSenalAt: i.ultimaSenalAt, version: i.version, desactualizado: i.version !== null && i.version !== versionActual }];
-  }).sort((a, b) => (a.identidad?.nombre ?? '').localeCompare(b.identidad?.nombre ?? ''));
+  }).sort((a, b) => Number(enPausa(a)) - Number(enPausa(b)) || (a.identidad?.nombre ?? '').localeCompare(b.identidad?.nombre ?? ''));
 }

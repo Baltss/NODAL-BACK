@@ -133,6 +133,13 @@ describe('armarCuentasProp: tamaño, plan y piso confirmado', () => {
     expect(armar(TRADEIFY, trades.slice(0, 1), 50_000, { primerPayoutAt: '2026-12-02T15:10:00Z' }).quemadaAt).toBeNull();
   });
 
+  it('pasó a Live gana aunque la firma la haya vaciado y parezca una quema', () => {
+    const FUNDED: ProgramaDeCuenta = { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded', tamanoCentavos: 5_000_000 };
+    const trades = [trade(C, '2026-12-02', 50_000, 47_900, 47_800)];
+    expect(armar(FUNDED, trades, 50_000).estado).toBe('quemada');
+    expect(armar(FUNDED, trades, 50_000, { pasoALiveAt: '2026-12-05T12:00:00Z' })).toMatchObject({ estado: 'paso_a_live', quemadaAt: null, pasoALiveAt: '2026-12-05T12:00:00Z' });
+  });
+
   it('el trader la puede marcar como quemada', () => {
     expect(armar(LUCID_EVAL, [trade(C, '2026-12-02', 50_000, 49_000, 48_900)], 50_000, { quemada: true })).toMatchObject({ estado: 'quemada', quemadaAt: '2026-12-02T15:10:00Z' });
   });

@@ -1,4 +1,4 @@
-import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
+import { finDeLaCuenta, type VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
 import type { PayoutDecidido } from '../Payouts/detectar-payouts';
 
@@ -9,7 +9,7 @@ export type EventoRealizado = Readonly<{
   fecha: string;
   /** Primera cuenta de la cadena (evaluación → funded) que lo originó. */
   cadena: string;
-  tipo: 'payout' | 'quema' | 'arrastre_recuperado' | 'arrastre_perdido';
+  tipo: 'payout' | 'quema' | 'pase_a_live' | 'arrastre_recuperado' | 'arrastre_perdido';
   centavos: number;
 }>;
 
@@ -24,7 +24,9 @@ export type Cadena = Readonly<{
   acumuladoCentavos: number;
 }>;
 
-const ORDEN = { precio: 0, linea: 1, payout: 2, quema: 3 } as const;
+/** Lo que cierra una cadena y realiza todo lo que llevaba acumulado. */
+export const ES_CIERRE: ReadonlySet<EventoRealizado['tipo']> = new Set(['quema', 'pase_a_live']);
+const ORDEN = { precio: 0, linea: 1, payout: 2, quema: 3, pase_a_live: 3 } as const;
 
 /**
  * Ganancia realizada, con la regla de la planilla: cada cadena de cuenta (evaluación y su
@@ -61,9 +63,13 @@ export function calcularGananciaRealizada(datos: Readonly<{
       ...datos.payouts.filter((p) => p.confirmado && nombres.has(p.cuenta) && p.at > datos.partida.at)
         .map((p) => ({ fecha: p.at, orden: ORDEN.payout, tipo: 'payout' as const, centavos: p.recibidoCentavos })),
     ].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
-    // La quema cierra la cadena, así que va al final: el trade que la causó suele cerrar en el broker después que en la prop.
-    if (ultima.estado === 'quemada' && ultima.quemadaAt)
-      pasos.push({ fecha: [ultima.quemadaAt, ...pasos.map((p) => p.fecha)].sort().at(-1)!, orden: ORDEN.quema, tipo: 'quema', centavos: 0 });
+    // El cierre va después de todos sus trades: el que quema la cuenta suele cerrar en el broker después que en la prop.
+    // Un payout que llega más tarde no lo mueve de fecha: cuenta entero en su mes.
+    const fin = finDeLaCuenta(ultima);
+    if (fin) {
+      const fecha = [fin.at, ...pasos.filter((p) => p.tipo !== 'payout').map((p) => p.fecha)].sort().at(-1)!;
+      pasos.splice(pasos.findLastIndex((p) => p.fecha <= fecha) + 1, 0, { fecha, orden: ORDEN[fin.tipo], tipo: fin.tipo, centavos: 0 });
+    }
 
     let acumulado = 0;
     for (const p of pasos) {
@@ -71,18 +77,18 @@ export function calcularGananciaRealizada(datos: Readonly<{
       if (p.tipo === 'payout') {
         if (acumulado > 0) eventos.push({ fecha: p.fecha, cadena: inicio.cuenta, tipo: 'payout', centavos: acumulado });
         acumulado = Math.min(acumulado, 0);
-      } else if (p.tipo === 'quema') {
-        eventos.push({ fecha: p.fecha, cadena: inicio.cuenta, tipo: 'quema', centavos: acumulado });
+      } else if (p.tipo === 'quema' || p.tipo === 'pase_a_live') {
+        eventos.push({ fecha: p.fecha, cadena: inicio.cuenta, tipo: p.tipo, centavos: acumulado });
         acumulado = 0;
       }
     }
-    cadenas.push({ cuentas: [...nombres], heredada, sinPrecio: !heredada && inicio.programa.fase === 'Evaluation' && precio === undefined, cerrada: ultima.estado === 'quemada', acumuladoCentavos: acumulado });
+    cadenas.push({ cuentas: [...nombres], heredada, sinPrecio: !heredada && inicio.programa.fase === 'Evaluation' && precio === undefined, cerrada: fin !== null, acumuladoCentavos: acumulado });
   }
 
   // El arrastre heredado se recupera con lo realizado por las cadenas heredadas, en orden de fecha.
   const heredadas = new Set(cadenas.filter((c) => c.heredada).map((c) => c.cuentas[0]));
   const cierreDeHeredadas = cadenas.some((c) => c.heredada && !c.cerrada) ? null
-    : eventos.filter((e) => heredadas.has(e.cadena) && e.tipo === 'quema').map((e) => e.fecha).sort().at(-1) ?? datos.partida.at;
+    : eventos.filter((e) => heredadas.has(e.cadena) && ES_CIERRE.has(e.tipo)).map((e) => e.fecha).sort().at(-1) ?? datos.partida.at;
   let pendiente = datos.partida.arrastreHeredadoCentavos;
   for (const e of [...eventos].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
     if (pendiente > 0 && heredadas.has(e.cadena) && e.centavos > 0) {

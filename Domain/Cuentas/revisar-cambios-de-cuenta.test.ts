@@ -4,12 +4,12 @@ import type { VidaDeCuenta } from './armar-cuentas-prop';
 import { revisarCambiosDeCuenta, type CambioDeCuenta } from './revisar-cambios-de-cuenta';
 
 const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}): VidaDeCuenta => ({ cuenta, programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Evaluation', tamanoCentavos: 5_000_000 },
-  primeraVezAt: '2026-12-10T12:00:00Z', ultimaVezAt: '2026-12-20T12:00:00Z', saldoInicialCentavos: 5_000_000, saldoActualCentavos: 5_050_000, estado: 'viva', quemadaAt: null,
+  primeraVezAt: '2026-12-10T12:00:00Z', ultimaVezAt: '2026-12-20T12:00:00Z', saldoInicialCentavos: 5_000_000, saldoActualCentavos: 5_050_000, estado: 'viva', quemadaAt: null, pasoALiveAt: null,
   alcanzoObjetivo: false, diasOperados: null, pisoCentavos: 4_850_000, faltaConfirmar: 'piso', vieneDe: null, pasoA: null, ...v });
 const FTMO = { codigoEmpresa: 'FTMO', producto: null, fase: 'Evaluation' as const, tamanoCentavos: 5_000_000 };
 const precio: Decision = { clave: 'precio:A', solucion: 'cargar_precio', datos: { precioCentavos: 1 }, motivo: 'x' };
 const datos = { cuentas: [vida('A'), vida('B', { estado: 'quemada', quemadaAt: '2026-12-15T12:00:00Z' }), vida('F', { programa: FTMO, faltaConfirmar: 'plan', pisoCentavos: null })],
-  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }], compradas: new Set(['A']), decisiones: [] as Decision[], billeteras: [{ id: 'MM', nombre: 'Metamask', activa: true }, { id: 'V', nombre: 'Vieja', activa: false }], periodosCerrados: new Set<string>() };
+  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000 }], compradas: new Set(['A']), decisiones: [] as Decision[], billeteras: [{ id: 'MM', nombre: 'Metamask', activa: true }, { id: 'V', nombre: 'Vieja', activa: false }], partidaAt: '2026-12-01T03:00:00.000Z' as string | null, periodosCerrados: new Set<string>() };
 const revisar = (cambios: CambioDeCuenta[], v: Partial<typeof datos> = {}) => revisarCambiosDeCuenta(cambios, { ...datos, ...v }, new Date('2026-12-28T15:00:00Z'));
 const error = (c: CambioDeCuenta, v: Partial<typeof datos> = {}) => revisar([c], v).errores[0] ?? null;
 const LLEGO = { billetera: 'MM', dia: '2026-12-20' };
@@ -36,6 +36,36 @@ describe('revisarCambiosDeCuenta', () => {
     for (const dia of ['2026-12-17', '2026-12-29', '2026-02-30', 'ayer']) expect(error({ ...payout, dia })).toMatch(/entre el 18\/12\/2026 y hoy/);
     for (const billetera of ['V', 'otra']) expect(error({ ...payout, billetera })).toMatch(/ya no existe/);
     expect(error({ tipo: 'precio', cuenta: 'A', centavos: 1, billetera: 'V' })).toMatch(/ya no existe/);
+  });
+  it('un payout a mano: en cualquier Funded, abierta o cerrada, desde el punto de partida', () => {
+    const FUNDED = { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded' as const, tamanoCentavos: 5_000_000 };
+    const cuentas = [vida('A'), vida('G', { programa: FUNDED }), vida('Q', { programa: FUNDED, estado: 'paso_a_live', pasoALiveAt: '2026-12-15T12:00:00Z' })];
+    const manual = (cuenta: string, v = {}) => ({ tipo: 'payout_manual' as const, cuenta, recibidoCentavos: 450_000, ...LLEGO, ...v });
+    expect(revisar([manual('G'), manual('Q')], { cuentas })).toMatchObject({ errores: [], decisiones: [{ clave: 'payout:G@2026-12-20T15:00:00.000Z', solucion: 'payout_manual', datos: { recibidoCentavos: 450_000, billetera: 'MM', at: '2026-12-20T15:00:00.000Z' } }, { clave: 'payout:Q@2026-12-20T15:00:00.000Z' }] });
+    const mal = (c: CambioDeCuenta, v = {}) => error(c, { cuentas, ...v });
+    expect(mal(manual('A'))).toMatch(/evaluación/);
+    expect(mal(manual('G', { recibidoCentavos: 0 }))).toMatch(/mayor a cero/);
+    expect(mal(manual('G', { dia: '2026-12-29' }))).toMatch(/futura/);
+    expect(mal(manual('G', { dia: '2026-11-30' }))).toMatch(/punto de partida/);
+    expect(mal(manual('G', { billetera: 'V' }))).toMatch(/ya no existe/);
+    expect(mal(manual('G'), { periodosCerrados: new Set(['2026-12']) })).toMatch(/ya está cerrado/);
+    // Corregirlo lo deja como cargado a mano, sin el tope de lo que salió de la cuenta.
+    const payouts = [{ cuenta: 'G', desde: '2026-12-20T15:00:00.000Z', at: '2026-12-22T15:00:00.000Z', montoCentavos: 1, manual: true as const }];
+    const clave = 'payout:G@2026-12-20T15:00:00.000Z';
+    // Se repite el día en que llegó, o la clave de uno al que se le corrigió la fecha.
+    for (const dia of ['2026-12-20', '2026-12-22']) expect(mal(manual('G', { dia }), { payouts })).toMatch(/Ya registraste/);
+    expect(mal(manual('G', { dia: '2026-12-21' }), { payouts })).toBeNull();
+    expect(revisar([{ tipo: 'payout', clave, recibidoCentavos: 500_000, ...LLEGO, dia: '2026-12-21' }], { cuentas, payouts })).toMatchObject({ errores: [], anular: [clave], decisiones: [{ clave, solucion: 'payout_manual', datos: { recibidoCentavos: 500_000, at: '2026-12-21T15:00:00.000Z' } }] });
+    expect(mal({ tipo: 'no_es_payout', clave }, { payouts })).toMatch(/deshacelo/);
+  });
+  it('pasó a Live: solo Funded, también si la app la había dado por quemada', () => {
+    const FUNDED = { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded' as const, tamanoCentavos: 5_000_000 };
+    const cuentas = [vida('A'), vida('G', { programa: FUNDED }), vida('Q', { programa: FUNDED, estado: 'quemada', quemadaAt: '2026-12-15T12:00:00Z' }), vida('L', { programa: FUNDED, estado: 'paso_a_live' })];
+    const live = (cuenta: string) => ({ tipo: 'paso_a_live' as const, cuenta });
+    expect(revisar([live('G'), live('Q')], { cuentas })).toMatchObject({ errores: [], anular: ['live:G', 'quema:G', 'live:Q', 'quema:Q'], decisiones: [{ clave: 'live:G', solucion: 'paso_a_live', datos: { at: '2026-12-28T15:00:00.000Z' } }, { clave: 'live:Q' }] });
+    expect(error(live('A'), { cuentas })).toMatch(/evaluación/);
+    expect(error(live('L'), { cuentas })).toMatch(/ya figura/);
+    expect(error(live('Q'), { cuentas, periodosCerrados: new Set(['2026-12']) })).toMatch(/2026-12 ya está cerrado/);
   });
   it('"ya la tenía" saca el precio que se le había cargado; solo en cuentas que figuran como compradas', () => {
     expect(revisar([{ tipo: 'ya_la_tenia', cuenta: 'A' }], { decisiones: [precio] })).toMatchObject({ errores: [], anular: ['heredada:A', 'precio:A'], decisiones: [{ clave: 'heredada:A', solucion: 'ya_la_tenia' }] });

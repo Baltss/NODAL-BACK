@@ -40,7 +40,7 @@ export type Decision = Readonly<{
     plan?: 'Growth' | 'Pro';
     /** confirmar_piso: el que muestra la firma; `at` lo pone el servidor. */
     pisoCentavos?: number;
-    /** confirmar_punto_de_partida y confirmar_piso: el momento lo pone el servidor, no el cliente. confirmar_payout: cuándo llegó la plata. */
+    /** confirmar_punto_de_partida y confirmar_piso: el momento lo pone el servidor, no el cliente. confirmar_payout: cuándo llegó la plata. paso_a_live: cuándo lo marcó. */
     at?: string;
     arrastreHeredadoCentavos?: number;
   }>;
@@ -83,7 +83,7 @@ export function confirmadoDeCadaCuenta(decisiones: readonly Decision[]): Readonl
   const por = new Map<string, Confirmado>();
   for (const { solucion, clave, datos } of decisiones) {
     const v: Confirmado | null = solucion === 'confirmar_plan' ? { plan: datos.plan } : solucion === 'confirmar_piso' ? { piso: { at: datos.at!, centavos: datos.pisoCentavos! } }
-      : solucion === 'marcar_quemada' ? { quemada: true } : solucion === 'confirmar_payout' ? { primerPayoutAt: clave.slice(clave.indexOf('@') + 1) } : null;
+      : solucion === 'marcar_quemada' ? { quemada: true } : solucion === 'paso_a_live' ? { pasoALiveAt: datos.at } : solucion === 'confirmar_payout' || solucion === 'payout_manual' ? { primerPayoutAt: clave.slice(clave.indexOf('@') + 1) } : null;
     const cuenta = clave.slice(clave.indexOf(':') + 1).split('@')[0];
     const previo = por.get(cuenta);
     if (v) por.set(cuenta, { ...previo, ...v, ...(previo?.primerPayoutAt && v.primerPayoutAt && previo.primerPayoutAt < v.primerPayoutAt ? { primerPayoutAt: previo.primerPayoutAt } : {}) });
@@ -97,9 +97,15 @@ export function aplicarDecisionesALosPayouts(payouts: readonly PropuestaDePayout
   return payouts.flatMap((p) => {
     const d = decision.get(claves.payout(p));
     return d?.solucion === 'no_es_payout' ? []
-      : [{ ...p, confirmado: d?.solucion === 'confirmar_payout', recibidoCentavos: d?.datos.recibidoCentavos ?? p.montoCentavos }];
+      : [{ ...p, confirmado: d?.solucion === 'confirmar_payout' || d?.solucion === 'payout_manual', recibidoCentavos: d?.datos.recibidoCentavos ?? p.montoCentavos }];
   });
 }
+
+/** Los payouts que cargó el trader porque Ninja no mostró ninguna bajada. */
+export const payoutsCargados = (decisiones: readonly Decision[]): PropuestaDePayout[] => decisiones.filter((d) => d.solucion === 'payout_manual').map((d) => {
+  const [cuenta, desde] = [d.clave.slice(d.clave.indexOf(':') + 1, d.clave.indexOf('@')), d.clave.slice(d.clave.indexOf('@') + 1)];
+  return { cuenta, desde, at: d.datos.at!, montoCentavos: d.datos.recibidoCentavos!, manual: true };
+});
 
 /** El punto de partida del titular, si ya lo hizo. */
 export function puntoDePartida(decisiones: readonly Decision[]): PuntoDePartida | null {

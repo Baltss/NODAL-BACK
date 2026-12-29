@@ -99,7 +99,7 @@ export async function guardarEventoTelemetria(cliente: Cliente, e: {
 /** Todas las instalaciones vigentes de un usuario, con su identidad y su última señal. */
 export async function instalacionesDeUsuario(cliente: Cliente, usuarioId: string): Promise<Instalacion[]> {
   const { rows } = await cliente.query<{ id: string; version: string | null; ultima_senal_at: Date | null; creado_at: Date; identidad: Instalacion['identidad'] }>(
-    `select c.id, c.version, c.ultima_senal_at, c.creado_at, case when i.id is not null then json_build_object('id', i.id, 'nombre', i.nombre, 'color', i.color) end identidad
+    `select c.id, c.version, c.ultima_senal_at, c.creado_at, case when i.id is not null then json_build_object('id', i.id, 'nombre', i.nombre, 'color', i.color, 'estado', i.estado) end identidad
        from conectores c left join identidades i on i.id = c.identidad_id where c.usuario_id = $1 and c.revocado_at is null`, [usuarioId]);
   return rows.map((r) => ({ id: r.id, identidad: r.identidad, version: r.version, ultimaSenalAt: r.ultima_senal_at?.toISOString() ?? null, creadoAt: r.creado_at.toISOString() }));
 }

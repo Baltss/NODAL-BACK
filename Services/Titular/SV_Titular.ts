@@ -1,8 +1,9 @@
 import type pg from 'pg';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, yaLasTenia, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, payoutsCargados, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, yaLasTenia, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { armarBilleteras, armarFlujos, type Billetera, type MovimientoCargado } from '../../Domain/Billeteras/armar-billeteras';
 import { calcularGananciaRealizada } from '../../Domain/Contabilidad/ganancia-realizada';
 import { detectarMovimientosDeDinero } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
+import { claves } from '../../Domain/Incidencias/claves';
 import { armarIncidencias } from '../../Domain/Incidencias/armar-incidencias';
 import { armarLibro } from '../../Domain/Libro/armar-libro';
 import { detectarPayouts } from '../../Domain/Payouts/detectar-payouts';
@@ -33,8 +34,11 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
   // y no tiene que aparecer como un depósito o un payout.
   const dinero = aplicarDecisionesAlDinero(cuentasBroker.flatMap((cuenta) => detectarMovimientosDeDinero(cuenta, trades, lecturasDe(cuenta))), decisiones);
   const cuentas = armarCuentasDelTitular(trades.filter((t) => !eliminados.has(t)), vistas, decisiones, ahora);
-  const payouts = cuentas.filter((c) => c.programa.fase === 'Funded')
-    .flatMap((c) => detectarPayouts(c.cuenta, c.primeraVezAt, trades, lecturasDe(c.cuenta)));
+  // Cuando la firma cierra una cuenta que tocó el piso, le saca el saldo: eso no es un payout.
+  const marcadas = new Set(decisiones.filter((d) => d.solucion === 'marcar_quemada').map((d) => d.clave));
+  const cerradaPorLaFirma = (c: (typeof cuentas)[number], desde: string) => c.quemadaAt !== null && desde >= c.quemadaAt && !marcadas.has(claves.quema(c.cuenta));
+  const payouts = [...cuentas.filter((c) => c.programa.fase === 'Funded')
+    .flatMap((c) => detectarPayouts(c.cuenta, trades, lecturasDe(c.cuenta)).filter((p) => !cerradaPorLaFirma(c, p.desde))), ...payoutsCargados(decisiones)];
   const partida = puntoDePartida(decisiones);
   // Antes del punto de partida la app no contabiliza nada de lo que mandan los conectores.
   const libro = partida ? armarLibro(coberturas, propsSinBroker, dinero).filter((m) => m.fecha > partida.at) : [];

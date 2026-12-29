@@ -16,10 +16,10 @@ describe('armarIncidencias', () => {
 
   it('un payout que cumple la regla se propone; si no la cumple, se informa como bajada sin explicar', () => {
     const incidencias = armarIncidencias({ ...vacio, payouts: [
-      { cuenta: 'LFF05096533610024', desde: '2026-12-09T13:00:00Z', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true },
-      { cuenta: 'LFF05096533610021', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 3, cumpleRegla: false },
+      { cuenta: 'LFF05096533610024', desde: '2026-12-09T13:00:00Z', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000 },
+      { cuenta: 'LFF05096533610021', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000 },
     ] });
-    expect(incidencias.map((i) => i.codigo)).toEqual(['payout', 'bajada_sin_explicar']);
+    expect(incidencias.map((i) => i.codigo)).toEqual(['payout', 'payout']);
     expect(incidencias.every((i) => i.estado === 'abierta' && i.soluciones.length > 0)).toBe(true);
   });
 

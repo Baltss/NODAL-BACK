@@ -9,7 +9,7 @@ const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}) =>
 const linea = (fecha: string, cuenta: string, centavos: number) =>
   ({ fecha, tipo: 'trade', clave: fecha, cuentaBroker: 'B', resultadoCentavos: centavos, lineas: [{ cuenta, centavos }], saldoDespuesCentavos: 0 }) as MovimientoDelLibro;
 const pago = (cuenta: string, at: string, montoCentavos: number, confirmado = true) =>
-  ({ cuenta, desde: at, at, montoCentavos, diasGanadores: 5, cumpleRegla: true, confirmado, recibidoCentavos: montoCentavos });
+  ({ cuenta, desde: at, at, montoCentavos, confirmado, recibidoCentavos: montoCentavos });
 const sin = (precios: Record<string, number> = {}) => new Map(Object.entries(precios));
 
 describe('calcularGananciaRealizada', () => {
@@ -66,6 +66,15 @@ describe('calcularGananciaRealizada', () => {
     expect(total(calcularGananciaRealizada({ ...datos, yaLasTenia: new Set(['T']) }))).toBe(120_000 - 300_000);
     expect(calcularGananciaRealizada({ ...datos, yaLasTenia: new Set(['T']) }).eventos).toContainEqual({ fecha: '2026-12-05T16:00:00Z', cadena: 'T', tipo: 'arrastre_recuperado', centavos: -120_000 });
     expect(calcularGananciaRealizada(datos).cadenas[0].heredada).toBe(false);
+  });
+
+  it('pasar a Live cierra la cuenta sin quemarla; un payout que llega el mes siguiente cuenta entero en su mes', () => {
+    const live = vida('F', { estado: 'paso_a_live', pasoALiveAt: '2026-12-20T12:00:00Z' });
+    const calcular = (...payouts: ReturnType<typeof pago>[]) => calcularGananciaRealizada({ partida: PARTIDA, cuentas: [live], libro: [linea('2026-12-03T15:00:00Z', 'F', -40_000)], payouts, precios: sin({ F: 0 }) });
+    const [antes, despues] = [calcular(pago('F', '2026-12-18T12:00:00Z', 450_000)), calcular(pago('F', '2027-01-04T12:00:00Z', 450_000))];
+    expect(antes.eventos.map((e) => [e.fecha.slice(0, 7), e.tipo, e.centavos])).toEqual([['2026-12', 'payout', 410_000], ['2026-12', 'pase_a_live', 0]]);
+    expect(despues.eventos.map((e) => [e.fecha.slice(0, 7), e.tipo, e.centavos])).toEqual([['2026-12', 'pase_a_live', -40_000], ['2027-01', 'payout', 450_000]]);
+    for (const r of [antes, despues]) expect(r.cadenas[0]).toMatchObject({ cerrada: true, acumuladoCentavos: 0 });
   });
 
   it('una funded sin evaluación conocida viene de antes: no se le pide precio', () => {

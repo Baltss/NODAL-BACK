@@ -100,7 +100,7 @@ describe.skipIf(!url)('Un trader nuevo: identidades, instalador y punto de parti
   });
 
   it('una identidad con cuentas vivas no se elimina; al eliminarla, su PC y sus enlaces dejan de servir', async () => {
-    expect(await cambiar({ tipo: 'eliminar', identidad: (await personas())[1].identidad.id })).toMatchObject({ status: 422, mensaje: 'Alanis Santana todavía tiene 1 cuenta viva.' });
+    expect(await cambiar({ tipo: 'eliminar', identidad: (await personas())[1].identidad.id })).toMatchObject({ status: 422, mensaje: 'Alanis Santana todavía tiene 1 cuenta viva. Decí qué pasó con ella en Cuentas prop.' });
     await cambiar({ tipo: 'crear', nombre: 'Jesús' });
     const { id } = (await personas())[2].identidad;
     const h = await instalar(await codigoPara(id), []);
@@ -111,5 +111,42 @@ describe.skipIf(!url)('Un trader nuevo: identidades, instalador y punto de parti
     expect((await pedir(`${ninja}/pair`, { code: sinUsar, connectorVersion: '0.19' }, {})).status).toBe(401);
     expect((await pedir(`${ninja}/heartbeat`, { connectorVersion: '0.19' }, h)).status).toBe(401);
     expect(await cambiar({ tipo: 'crear', nombre: 'Jesús' })).toMatchObject({ status: 200 });
+  });
+
+  it('inactiva sigue mandando datos; finalizada corta su PC y pide que no queden cuentas vivas', async () => {
+    const buscar = async (nombre: string) => (await personas()).find((p: { identidad: { nombre: string } | null }) => p.identidad?.nombre === nombre);
+    await cambiar({ tipo: 'crear', nombre: 'Leandro' });
+    const { id } = (await buscar('Leandro')).identidad;
+    const h = await instalar(await codigoPara(id), []);
+    const poner = (identidad: string, estado: string, de?: Record<string, string>) => cambiar({ tipo: 'estado', identidad, estado }, de);
+    const late = async () => (await pedir(`${ninja}/heartbeat`, { connectorVersion: '0.19' }, h)).status;
+    expect(await poner(id, 'inactiva', ajena)).toMatchObject({ status: 422 });
+    expect(await poner(id, 'inactiva')).toMatchObject({ status: 200 });
+    expect((await personas()).at(-1).identidad).toMatchObject({ nombre: 'Leandro', estado: 'inactiva' });
+    expect(await late()).toBe(202);
+    const alanis = (await buscar('Alanis Santana')).identidad.id;
+    for (const estado of ['finalizada', 'live']) expect(await poner(alanis, estado)).toMatchObject({ status: 422 });
+    expect(await poner(alanis, 'inactiva')).toMatchObject({ status: 200 });
+    expect(await poner(id, 'finalizada')).toMatchObject({ status: 200 });
+    expect(await late()).toBe(401);
+    expect(await pedir('/instalador', { identidad: id })).toMatchObject({ status: 422, code: 'IDENTIDAD_INVALIDA' });
+    expect(await poner(id, 'activa')).toMatchObject({ status: 200 });
+    expect(await codigoPara(id)).toMatch(/^.{8}$/);
+    expect((await poner(id, 'otro')).code).toBe('PEDIDO_INVALIDO');
+  });
+
+  it('al pasar a Live su última cuenta viva, la identidad queda pasada a Live y su PC no manda más datos', async () => {
+    await cambiar({ tipo: 'crear', nombre: 'Nora' });
+    const nora = async () => (await personas()).find((p: { identidad: { nombre: string } | null }) => p.identidad?.nombre === 'Nora');
+    const [F1, F2] = ['LFF05098109210061', 'LFF05098109210062'];
+    const h = await instalar(await codigoPara((await nora()).identidad.id), [[F1, 50_000], [F2, 50_000]]);
+    const live = (cuenta: string) => pedir('/cuentas/cambios', { cambios: [{ tipo: 'paso_a_live', cuenta }] });
+    expect(await live(F1)).toMatchObject({ status: 200 });
+    expect(await nora()).toMatchObject({ identidad: { estado: 'activa' }, cuentasVivas: 1 });
+    expect(await live(F2)).toMatchObject({ status: 200 });
+    expect(await nora()).toMatchObject({ identidad: { estado: 'live' }, cuentasVivas: 0 });
+    expect((await pedir(`${ninja}/heartbeat`, { connectorVersion: '0.19' }, h)).status).toBe(401);
+    const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+    expect(await pedir('/cuentas/cambios', { cambios: [{ tipo: 'payout_manual', cuenta: F1, recibidoCentavos: 450_000, billetera: null, dia }] })).toMatchObject({ status: 200 });
   });
 });

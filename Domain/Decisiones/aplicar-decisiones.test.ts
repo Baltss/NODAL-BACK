@@ -40,13 +40,13 @@ describe('decisiones sobre cuentas', () => {
 });
 
 describe('aplicarDecisionesALosPayouts', () => {
-  const pago = (cuenta: string, cumpleRegla: boolean) => ({ cuenta, desde: '2026-12-09T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla });
-  it('confirmar marca el payout aunque no cumpla la regla; "no es payout" lo saca; sin decisión queda pendiente', () => {
+  const pago = (cuenta: string) => ({ cuenta, desde: '2026-12-09T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000 });
+  it('confirmar marca el payout; "no es payout" lo saca; sin decisión queda pendiente', () => {
     const decisiones = [
       { clave: 'payout:A@2026-12-09T13:00:00Z', solucion: 'confirmar_payout' as const, datos: {}, motivo: '' },
       { clave: 'payout:B@2026-12-09T13:00:00Z', solucion: 'no_es_payout' as const, datos: {}, motivo: '' },
     ];
-    expect(aplicarDecisionesALosPayouts([pago('A', false), pago('B', true), pago('C', true)], decisiones)
+    expect(aplicarDecisionesALosPayouts([pago('A'), pago('B'), pago('C')], decisiones)
       .map((p) => [p.cuenta, p.confirmado])).toEqual([['A', true], ['C', false]]);
   });
 });

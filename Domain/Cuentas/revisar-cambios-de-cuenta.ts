@@ -12,6 +12,9 @@ export type CambioDeCuenta =
   /** `dia`: cuándo llegó la plata, AAAA-MM-DD. */
   | Readonly<{ tipo: 'payout'; clave: string; recibidoCentavos: number; billetera: string | null; dia: string }>
   | Readonly<{ tipo: 'no_es_payout'; clave: string }>
+  /** Un payout que Ninja no mostró. */
+  | Readonly<{ tipo: 'payout_manual'; cuenta: string; recibidoCentavos: number; billetera: string | null; dia: string }>
+  | Readonly<{ tipo: 'paso_a_live'; cuenta: string }>
   | Readonly<{ tipo: 'plan'; cuenta: string; plan: 'Growth' | 'Pro' }>
   | Readonly<{ tipo: 'piso'; cuenta: string; centavos: number }>
   | Readonly<{ tipo: 'quemada'; cuenta: string }>
@@ -20,7 +23,7 @@ export type CambioDeCuenta =
   /** Vuelve atrás una de estas decisiones. */
   | Readonly<{ tipo: 'deshacer'; clave: string }>;
 
-const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'ya_la_tenia']);
+const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'ya_la_tenia', 'payout_manual', 'paso_a_live']);
 const enPantalla = (dia: string) => dia.split('-').reverse().join('/');
 const plata = (centavos: number) => `US$ ${(centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
 
@@ -36,6 +39,7 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
   compradas: ReadonlySet<string>;
   decisiones: readonly Decision[];
   billeteras: readonly Billetera[];
+  partidaAt: string | null;
   periodosCerrados: ReadonlySet<string>;
 }>, ahora: Date): { errores: string[]; decisiones: Decision[]; anular: string[] } {
   const errores: string[] = [];
@@ -48,8 +52,13 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
     const cuenta = cuentas.get(clave.slice(clave.indexOf(':') + 1));
     return clave.startsWith('payout:') ? payouts.get(clave)?.at ?? null
       : clave.startsWith('precio:') || clave.startsWith('heredada:') ? cuenta?.primeraVezAt ?? null
-      : clave.startsWith('quema:') ? cuenta?.quemadaAt ?? cuenta?.ultimaVezAt ?? null : null;
+      : clave.startsWith('quema:') ? cuenta?.quemadaAt ?? cuenta?.ultimaVezAt ?? null
+      : clave.startsWith('live:') ? cuenta?.pasoALiveAt ?? ahora.toISOString() : null;
   };
+
+  const errorDeManual = (c: { recibidoCentavos: number; billetera: string | null }, llegoAt: string | null) => c.recibidoCentavos <= 0 ? 'El importe tiene que ser mayor a cero.'
+    : !llegoAt ? 'La fecha no puede ser futura.' : !datos.partidaAt || llegoAt < datos.partidaAt ? 'Es anterior a tu punto de partida: no cuenta.'
+    : datos.periodosCerrados.has(periodoDe(llegoAt)) ? `El período ${periodoDe(llegoAt)} ya está cerrado: no se modifica.` : errorDeBilletera(c.billetera ?? undefined, datos.billeteras);
 
   for (const c of cambios) {
     const cuenta = 'cuenta' in c ? cuentas.get(c.cuenta) : undefined;
@@ -68,12 +77,27 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
       clave = c.clave;
       const llegoAt = c.tipo === 'payout' ? instanteDelDia(c.dia, ahora) : null;
       if (!payout) error = 'Ese payout ya no existe. Actualizá la página.';
+      else if (c.tipo === 'no_es_payout' && payout.manual) error = 'Ese payout lo cargaste a mano: deshacelo.';
       else if (c.tipo === 'no_es_payout') nueva = { solucion: 'no_es_payout', datos: {}, motivo: 'Descartado en Cuentas prop' };
+      else if (payout.manual) error = errorDeManual(c, llegoAt);
       else if (c.recibidoCentavos <= 0 || c.recibidoCentavos > payout.montoCentavos) error = `De ${payout.cuenta} salieron ${plata(payout.montoCentavos)}: lo recibido tiene que ser mayor a cero y no puede superar eso.`;
       else if (!llegoAt || c.dia < diaDe(payout.desde)) error = `El payout de ${payout.cuenta} tiene que haber llegado entre el ${enPantalla(diaDe(payout.desde))} y hoy.`;
       else if (datos.periodosCerrados.has(periodoDe(llegoAt))) error = `El período ${periodoDe(llegoAt)} ya está cerrado: no se modifica.`;
       else error = errorDeBilletera(c.billetera ?? undefined, datos.billeteras);
-      if (c.tipo === 'payout') nueva = { solucion: 'confirmar_payout', datos: { recibidoCentavos: c.recibidoCentavos, at: llegoAt ?? undefined, ...(c.billetera && { billetera: c.billetera }) }, motivo: 'Payout registrado en Cuentas prop' };
+      if (c.tipo === 'payout') nueva = { solucion: payout?.manual ? 'payout_manual' : 'confirmar_payout', datos: { recibidoCentavos: c.recibidoCentavos, at: llegoAt ?? undefined, ...(c.billetera && { billetera: c.billetera }) }, motivo: 'Payout registrado en Cuentas prop' };
+    } else if (c.tipo === 'payout_manual') {
+      const llegoAt = instanteDelDia(c.dia, ahora);
+      clave = claves.payout({ cuenta: c.cuenta, desde: llegoAt ?? '' });
+      if (cuenta!.programa.fase === 'Evaluation') error = `${c.cuenta} es una evaluación: no recibe payouts.`;
+      else if (datos.payouts.some((p) => p.cuenta === c.cuenta && p.manual && (claves.payout(p) === clave || diaDe(p.at) === c.dia))) error = `Ya registraste un payout de ${c.cuenta} con esa fecha. Corregilo en Payouts.`;
+      else error = errorDeManual(c, llegoAt);
+      nueva = { solucion: 'payout_manual', datos: { recibidoCentavos: c.recibidoCentavos, at: llegoAt ?? undefined, ...(c.billetera && { billetera: c.billetera }) }, motivo: 'Payout cargado a mano' };
+    } else if (c.tipo === 'paso_a_live') {
+      clave = claves.live(c.cuenta);
+      if (cuenta!.programa.fase === 'Evaluation') error = `${c.cuenta} es una evaluación: a Live pasan las Funded.`;
+      else if (cuenta!.estado === 'paso_a_live') error = `${c.cuenta} ya figura como pasada a Live.`;
+      else if (cuenta!.quemadaAt && datos.periodosCerrados.has(periodoDe(cuenta!.quemadaAt))) error = `El período ${periodoDe(cuenta!.quemadaAt)} ya está cerrado: no se modifica.`;
+      nueva = { solucion: 'paso_a_live', datos: { at: ahora.toISOString() }, motivo: 'Pasó a Live' };
     } else if (c.tipo === 'plan') {
       clave = claves.plan(c.cuenta);
       if (cuenta!.programa.codigoEmpresa !== 'FTMO') error = `${c.cuenta} no es de FTMO: su plan sale del nombre.`;
@@ -107,6 +131,7 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
     anular.add(clave);
     // Si la tenía, el precio que se le había cargado ya está en el arrastre.
     if (c.tipo === 'ya_la_tenia') anular.add(claves.precio(c.cuenta));
+    if (c.tipo === 'paso_a_live') anular.add(claves.quema(c.cuenta));
     if (nueva) decisiones.push({ clave, ...nueva });
   }
   return { errores, decisiones, anular: [...anular] };

@@ -58,7 +58,6 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   const suma = <T,>(lista: readonly T[], valor: (x: T) => number) => lista.reduce((t, x) => t + valor(x), 0);
   const delLibro = (filtro: (m: MovimientoDelLibro) => boolean) => suma(enPeriodo.filter(filtro), (m) => m.resultadoCentavos);
   const delPeriodo = payouts.filter((p) => periodoDe(p.at) === periodo);
-  // Confirmado cuenta aunque no cumpla la regla (lo decidió el trader); pendiente solo si la cumple.
   const confirmados = delPeriodo.filter((p) => p.confirmado);
   const eventos = (realizado?.eventos ?? []).filter((e) => periodoDe(e.fecha) === periodo);
   const deTipo = (tipo: EventoRealizado['tipo']) => suma(eventos.filter((e) => e.tipo === tipo), (e) => -e.centavos);
@@ -74,7 +73,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
     saldoFinalBrokerCentavos: enPeriodo.at(-1)?.saldoDespuesCentavos ?? saldoInicial,
     payoutsConfirmados: confirmados.length,
     payoutsConfirmadosCentavos: suma(confirmados, (p) => p.recibidoCentavos),
-    payoutsPendientes: delPeriodo.filter((p) => !p.confirmado && p.cumpleRegla).length,
+    payoutsPendientes: delPeriodo.filter((p) => !p.confirmado).length,
     // Las vivas al punto de partida son heredadas, no compras.
     cuentasCompradas: cuentas.filter((c) => c.programa.fase === 'Evaluation' && periodoDe(c.primeraVezAt) === periodo
       && (!partida || c.primeraVezAt > partida.at) && !datos.yaLasTenia?.has(c.cuenta)).length,

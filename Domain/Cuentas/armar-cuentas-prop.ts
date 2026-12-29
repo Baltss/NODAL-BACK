@@ -17,6 +17,7 @@ export type Confirmado = Readonly<{
   /** Piso que mostraba la firma en ese momento; desde ahí lo sigue la app. */
   piso?: Readonly<{ at: string; centavos: number }>;
   quemada?: boolean;
+  pasoALiveAt?: string;
   /** Cierre del último trade antes de su primer payout. */
   primerPayoutAt?: string;
 }>;
@@ -29,9 +30,11 @@ export type VidaDeCuenta = Readonly<{
   ultimaVezAt: string;
   saldoInicialCentavos: number;
   saldoActualCentavos: number;
-  estado: 'viva' | 'quemada' | 'paso_a_funded' | 'desaparecida';
+  estado: 'viva' | 'quemada' | 'paso_a_funded' | 'paso_a_live' | 'desaparecida';
   /** Cierre del trade que la quemó, o la última vez que se la vio si ese trade no llegó. */
   quemadaAt: string | null;
+  /** Cuándo dijo el trader que pasó a Live: no se opera más, pero puede seguir recibiendo payouts. */
+  pasoALiveAt: string | null;
   alcanzoObjetivo: boolean;
   /** Días de trading que operó en esta fase (E1, E2, F1…). null: ya venía operando antes de que la app la viera. */
   diasOperados: number | null;
@@ -43,6 +46,12 @@ export type VidaDeCuenta = Readonly<{
   vieneDe: string | null;
   pasoA: string | null;
 }>;
+
+/** Cómo y cuándo terminó una cuenta que ya no se opera; null si sigue, o si no se sabe qué le pasó. */
+export const finDeLaCuenta = (v: Pick<VidaDeCuenta, 'estado' | 'quemadaAt' | 'pasoALiveAt'>) =>
+  v.estado === 'quemada' && v.quemadaAt ? { tipo: 'quema' as const, at: v.quemadaAt } : v.estado === 'paso_a_live' && v.pasoALiveAt ? { tipo: 'pase_a_live' as const, at: v.pasoALiveAt } : null;
+/** Desde cuándo figura cerrada. */
+export const cerradaDesde = (v: VidaDeCuenta) => finDeLaCuenta(v)?.at ?? (v.estado === 'viva' ? null : v.ultimaVezAt);
 
 const centavos = (valor: number) => Math.round(valor * 100);
 /** Tamaños que venden las firmas. Una cuenta se quema mucho antes de quedar más cerca de otro. */
@@ -130,7 +139,8 @@ function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trad
   const pisoSeguro = regla ? nueva || confirmadoAplicado || regla.estaFijo(mejorCierre) : confirmado.piso !== undefined;
   return {
     cuenta, programa, primeraVezAt, ultimaVezAt, saldoInicialCentavos, saldoActualCentavos,
-    quemadaAt: quemadaAt ?? (confirmado.quemada ? trades.at(-1)?.planoAt ?? ultimaVezAt : null), alcanzoObjetivo, pisoCentavos,
+    // Al pasarla a Live la firma puede vaciarla, y parece una quema: vale lo que dijo el trader.
+    quemadaAt: confirmado.pasoALiveAt ? null : quemadaAt ?? (confirmado.quemada ? trades.at(-1)?.planoAt ?? ultimaVezAt : null), pasoALiveAt: confirmado.pasoALiveAt ?? null, alcanzoObjetivo, pisoCentavos,
     diasOperados: nueva ? new Set(trades.map((t) => diaDeTrading(t.planoAt ?? t.abiertoAt))).size : null,
     faltaConfirmar: programa.codigoEmpresa === 'FTMO' && !programa.producto ? 'plan' as const : pisoSeguro ? null : 'piso' as const,
   };
@@ -173,7 +183,7 @@ export function armarCuentasProp(
 
   return vidas.map((v) => ({
     ...v,
-    estado: v.quemadaAt ? 'quemada' : pasoA.has(v.cuenta) ? 'paso_a_funded' : yaNoAparecen.has(v.cuenta) ? 'desaparecida' : 'viva',
+    estado: v.quemadaAt ? 'quemada' : v.pasoALiveAt ? 'paso_a_live' : pasoA.has(v.cuenta) ? 'paso_a_funded' : yaNoAparecen.has(v.cuenta) ? 'desaparecida' : 'viva',
     vieneDe: vieneDe.get(v.cuenta) ?? null,
     pasoA: pasoA.get(v.cuenta) ?? null,
   }));

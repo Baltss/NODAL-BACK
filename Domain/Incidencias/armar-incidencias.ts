@@ -8,11 +8,11 @@ import { claves } from './claves';
 export type Solucion =
   | 'conciliar' | 'eliminar' | 'confirmar_sin_cobertura' | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'confirmar_payout'
   | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'confirmar_plan' | 'confirmar_piso' | 'marcar_quemada' | 'confirmar_tipo_de_cuenta'
-  | 'confirmar_punto_de_partida' | 'cargar_precio' | 'ya_la_tenia';
+  | 'confirmar_punto_de_partida' | 'cargar_precio' | 'ya_la_tenia' | 'payout_manual' | 'paso_a_live';
 
 export type Incidencia = Readonly<{
   codigo: 'cobertura_ambigua' | 'sin_cobertura' | 'props_sin_broker' | 'deposito' | 'retiro' | 'payout'
-    | 'bajada_sin_explicar' | 'trade_abierto' | 'pase_sin_funded' | 'plan_sin_confirmar' | 'piso_sin_confirmar' | 'cuenta_numerica'
+    | 'trade_abierto' | 'pase_sin_funded' | 'plan_sin_confirmar' | 'piso_sin_confirmar' | 'cuenta_numerica'
     | 'sin_punto_de_partida' | 'precio_pendiente';
   /** Identifica la incidencia: la decisión del trader la referencia por esta clave. */
   clave: string;
@@ -49,7 +49,7 @@ export type DatosDeIncidencias = Readonly<{
 
 /** Incidencias que nacen de un hecho de Ninja: antes del punto de partida no existen. */
 const DE_UN_HECHO = new Set<Incidencia['codigo']>(['cobertura_ambigua', 'sin_cobertura', 'props_sin_broker', 'deposito', 'retiro',
-  'payout', 'bajada_sin_explicar', 'trade_abierto', 'pase_sin_funded']);
+  'payout', 'trade_abierto', 'pase_sin_funded']);
 
 /**
  * Todo lo que el sistema no puede decidir solo, cada cosa con al menos una salida.
@@ -93,10 +93,8 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
       soluciones: ['confirmar_movimiento'] });
   }
   for (const p of datos.payouts)
-    agregar({ codigo: p.cumpleRegla ? 'payout' : 'bajada_sin_explicar', clave: claves.payout(p), fecha: p.at, cuenta: p.cuenta,
-      mensaje: p.cumpleRegla
-        ? `Payout de ${pesos(p.montoCentavos)} detectado (${p.diasGanadores} días ganadores).`
-        : `El saldo bajó ${pesos(p.montoCentavos)} sin trades, pero hubo ${p.diasGanadores} días ganadores (hacen falta 5).`,
+    agregar({ codigo: 'payout', clave: claves.payout(p), fecha: p.at, cuenta: p.cuenta,
+      mensaje: `El saldo bajó ${pesos(p.montoCentavos)} sin un trade que lo explique.`,
       soluciones: ['confirmar_payout', 'no_es_payout'] });
   for (const t of datos.abiertos.filter((t) => ahora.getTime() - Date.parse(t.ultimoEventoAt) > HORA))
     agregar({ codigo: 'trade_abierto', clave: claves.abierto(t), fecha: t.ultimoEventoAt, cuenta: t.accountName,

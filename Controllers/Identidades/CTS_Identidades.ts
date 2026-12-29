@@ -1,13 +1,16 @@
 import type { Request, Response } from 'express';
 import { db } from '../../DataBase/db';
 import type { CambioDeIdentidad } from '../../Domain/Identidades/revisar-cambios-de-identidades';
+import { ESTADOS_DE_IDENTIDAD } from '../../Models/Identidades/MD_TB_Identidades';
 import { cambiarIdentidad, codigoParaInstalar, identidadesDelTitular, instaladorPara } from '../../Services/Identidades/SV_Identidades';
 import { leerCambios, leerUno, texto, uuid } from '../leer-pedido';
 
-function leerCambio({ tipo, identidad, nombre }: Record<string, unknown>): CambioDeIdentidad | null {
+function leerCambio({ tipo, identidad, nombre, estado }: Record<string, unknown>): CambioDeIdentidad | null {
   const corto = texto(nombre) && nombre.length <= 60;
   if (tipo === 'crear') return corto ? { tipo, nombre } : null;
   if (tipo === 'renombrar') return uuid(identidad) && corto ? { tipo, identidad, nombre } : null;
+  const nuevo = ESTADOS_DE_IDENTIDAD.find((e) => e === estado);
+  if (tipo === 'estado') return uuid(identidad) && nuevo ? { tipo, identidad, estado: nuevo } : null;
   if (tipo === 'eliminar') return uuid(identidad) ? { tipo, identidad } : null;
   return null;
 }

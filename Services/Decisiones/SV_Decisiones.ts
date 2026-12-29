@@ -26,11 +26,13 @@ export function rechazarErrores(errores: readonly string[]) {
 }
 
 /** Revisa y guarda decisiones juntas, todas o ninguna. */
-export const guardarCambios = (usuarioId: string, autorId: string, accion: string, cambios: unknown, revisar: (t: Titular, cerrados: ReadonlySet<string>) => CambiosRevisados, ahora: Date) =>
+export const guardarCambios = (usuarioId: string, autorId: string, accion: string, cambios: unknown, revisar: (t: Titular, cerrados: ReadonlySet<string>) => CambiosRevisados, ahora: Date,
+  /** Lo que hay que hacer además, en la misma transacción. */ despues?: (cliente: pg.PoolClient, t: Titular) => Promise<void>) =>
   conTitularBloqueado(usuarioId, autorId, accion, cambios, async (cliente, titular, cerrados) => {
     const { errores, decisiones, anular } = revisar(titular, cerrados);
     rechazarErrores(errores);
     await anularDecisiones(cliente, usuarioId, anular);
     for (const d of decisiones) await insertarDecision(cliente, usuarioId, autorId, d);
+    await despues?.(cliente, titular);
     return anular[0];
   }, ahora);

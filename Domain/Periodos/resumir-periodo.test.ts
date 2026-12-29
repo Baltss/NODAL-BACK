@@ -21,15 +21,15 @@ describe('resumirPeriodo', () => {
     expect(r.saldoInicialBrokerCentavos + r.resultadoTradesCentavos + r.depositosCentavos + r.retirosCentavos).toBe(r.saldoFinalBrokerCentavos);
   });
 
-  it('cuenta payouts confirmados y pendientes del período; una bajada sin la regla solo cuenta si el trader la confirmó', () => {
+  it('cuenta los payouts confirmados del período y los que faltan confirmar', () => {
     const payouts = [
-      { cuenta: 'A', desde: '2026-12-09T13:00:00Z', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: true },
-      { cuenta: 'B', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: false },
-      { cuenta: 'C', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 1, cumpleRegla: false, confirmado: false },
-      { cuenta: 'E', desde: '2026-12-02T13:00:00Z', at: '2026-12-02T13:00:00Z', montoCentavos: 150_000, recibidoCentavos: 150_000, diasGanadores: 1, cumpleRegla: false, confirmado: true },
-      { cuenta: 'D', desde: '2027-01-05T13:00:00Z', at: '2027-01-05T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: false },
+      { cuenta: 'A', desde: '2026-12-09T13:00:00Z', at: '2026-12-09T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, confirmado: true },
+      { cuenta: 'B', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, confirmado: false },
+      { cuenta: 'C', desde: '2026-12-10T13:00:00Z', at: '2026-12-10T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, confirmado: false },
+      { cuenta: 'E', desde: '2026-12-02T13:00:00Z', at: '2026-12-02T13:00:00Z', montoCentavos: 150_000, recibidoCentavos: 150_000, confirmado: true },
+      { cuenta: 'D', desde: '2027-01-05T13:00:00Z', at: '2027-01-05T13:00:00Z', montoCentavos: 200_000, recibidoCentavos: 200_000, confirmado: false },
     ];
-    expect(resumirPeriodo('2026-12', { libro: [], cuentas: [], payouts })).toMatchObject({ payoutsConfirmados: 2, payoutsConfirmadosCentavos: 350_000, payoutsPendientes: 1 });
+    expect(resumirPeriodo('2026-12', { libro: [], cuentas: [], payouts })).toMatchObject({ payoutsConfirmados: 2, payoutsConfirmadosCentavos: 350_000, payoutsPendientes: 2 });
   });
 
   it('ganancia realizada del período, arrastre y comisión salen de los eventos realizados del mes', () => {

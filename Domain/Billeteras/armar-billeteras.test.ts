@@ -12,7 +12,7 @@ const cargado = (tipo: MovimientoCargado['tipo'], billetera: string, at: string,
 const decidir = (clave: string, datos: Decision['datos']): Decision => ({ clave, solucion: 'cargar_precio', datos, motivo: 'x' });
 const libro = (at: string, tipo: MovimientoDelLibro['tipo'], resultadoCentavos: number, saldoDespuesCentavos: number): MovimientoDelLibro =>
   ({ tipo, clave: `dinero:B@${at}`, fecha: at, cuentaBroker: 'B', resultadoCentavos, lineas: [], saldoDespuesCentavos });
-const payout = (at: string, recibidoCentavos: number): PayoutDecidido => ({ cuenta: 'F', desde: at, at, montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true, confirmado: true, recibidoCentavos });
+const payout = (at: string, recibidoCentavos: number): PayoutDecidido => ({ cuenta: 'F', desde: at, at, montoCentavos: 200_000, confirmado: true, recibidoCentavos });
 
 const VACIO = { partidaAt: '2026-12-01T03:00:00Z', libro: [], payouts: [], compradas: new Map<string, string>(), decisiones: [], movimientos: [] };
 const armar = (v: Partial<Parameters<typeof armarFlujos>[0]>) => {

@@ -39,7 +39,7 @@ try {
       console.log(['INCIDENCIA', i.codigo, i.fecha ? hora(i.fecha) : '-', i.cuenta ?? '-', i.mensaje].join(' | '));
     const porCodigo = new Map<string, string>();
     for (const i of incidencias) porCodigo.set(i.codigo, `${incidencias.filter((x) => x.codigo === i.codigo && x.estado === 'abierta').length} abiertas / ${incidencias.filter((x) => x.codigo === i.codigo).length}`);
-    console.log(`incidencias: ${[...porCodigo].map(([c, n]) => `${c} ${n}`).join('; ')}; payouts detectados ${payouts.filter((p) => p.cumpleRegla).length}`);
+    console.log(`incidencias: ${[...porCodigo].map(([c, n]) => `${c} ${n}`).join('; ')}; payouts detectados ${payouts.length}`);
   } else if (values.cuentas) {
     const vidas = (await estadoDelTitular(db(), rows[0].id)).cuentas;
     for (const v of vidas.filter((v) => v.estado !== 'viva' || v.vieneDe || v.faltaConfirmar))

@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { cierreDe, conciliar, resultadoDeNinja, type Conciliacion } from '../../Domain/Cobertura/conciliar-a-mano';
+import { cerradaDesde } from '../../Domain/Cuentas/armar-cuentas-prop';
 import type { TradeClasificado } from '../../Domain/Cobertura/emparejar-broker-y-props';
 import { revisarCambio, UNA_HORA_MS, type Cambio } from '../../Domain/Cobertura/revisar-cambio';
 import { puntoDePartida } from '../../Domain/Decisiones/aplicar-decisiones';
@@ -21,7 +22,7 @@ async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, { cue
   const decisiones = await decisionesVigentes(cliente, usuarioId);
   const trades = clasificarTrades(datos, decisiones);
   const cuentas = (c: Conciliacion) => armarCuentasDelTitular(c.trades.filter((t) => !c.eliminados.has(t)), vistas, decisiones, ahora)
-    .map((v) => ({ ...v, cerradaAt: v.quemadaAt ?? (v.estado === 'viva' ? null : v.ultimaVezAt) }));
+    .map((v) => ({ ...v, cerradaAt: cerradaDesde(v) }));
   return { decisiones, trades, vistas, cuentas };
 }
 

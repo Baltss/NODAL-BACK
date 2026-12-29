@@ -10,10 +10,11 @@ function leerCambio({ tipo, cuenta, clave, centavos, billetera, dia, recibidoCen
   const de = billeteraONada(billetera);
   if (tipo === 'precio') return texto(cuenta) && entero(centavos) && de !== undefined ? { tipo, cuenta, centavos, billetera: de } : null;
   if (tipo === 'payout') return texto(clave) && entero(recibidoCentavos) && texto(dia) && de !== undefined ? { tipo, clave, recibidoCentavos, billetera: de, dia } : null;
+  if (tipo === 'payout_manual') return texto(cuenta) && entero(recibidoCentavos) && texto(dia) && de !== undefined ? { tipo, cuenta, recibidoCentavos, billetera: de, dia } : null;
   if (tipo === 'no_es_payout' || tipo === 'deshacer') return texto(clave) ? { tipo, clave } : null;
   if (tipo === 'plan') return texto(cuenta) && (plan === 'Growth' || plan === 'Pro') ? { tipo, cuenta, plan } : null;
   if (tipo === 'piso') return texto(cuenta) && entero(centavos) ? { tipo, cuenta, centavos } : null;
-  if (tipo === 'quemada' || tipo === 'ya_la_tenia') return texto(cuenta) ? { tipo, cuenta } : null;
+  if (tipo === 'quemada' || tipo === 'ya_la_tenia' || tipo === 'paso_a_live') return texto(cuenta) ? { tipo, cuenta } : null;
   return null;
 }
 
