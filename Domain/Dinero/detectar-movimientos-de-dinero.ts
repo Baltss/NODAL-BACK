@@ -4,7 +4,7 @@ import { diaDeTrading } from './dia-de-trading';
 
 export type MovimientoDeDinero = Readonly<{
   cuenta: string;
-  /** Cierre del trade anterior: identifica al movimiento, porque no cambia cuando llegan datos nuevos. */
+  /** Cierre del trade anterior (o apertura del trade en medio del que pasó): identifica al movimiento, porque no cambia cuando llegan datos nuevos. */
   desde: string;
   /** Cuándo se vio el saldo nuevo. */
   at: string;
@@ -49,7 +49,7 @@ function clasificar(efectivo: number, realizado: number): MovimientoDeDinero['ti
  * Entre un trade y el siguiente de la misma cuenta broker el saldo no debería moverse.
  * Si se mueve: lo que explica el P&L realizado (sumado dentro de cada día de trading,
  * porque Ninja lo reinicia a las 17:00 NY) es un trade no informado; el resto es plata
- * que entró o salió.
+ * que entró o salió. Lo que se movió con un trade abierto ya viene separado en el trade.
  */
 export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Trade[], lecturas: readonly LecturaPlana[]): MovimientoDeDinero[] {
   const cerrados = trades.filter((t) => t.accountName === cuenta && t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
@@ -64,7 +64,9 @@ export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Tra
   if (ultimo && ultimaLectura && ultimaLectura.at > (ultimo.asentadoAt ?? ultimo.ultimoEventoAt))
     tramos.push({ desde: ultimo.planoAt ?? ultimo.ultimoEventoAt, hasta: ultimaLectura.at, inicio: ultimo.saldoFinal!, fin: ultimaLectura.cash });
 
-  return tramos.flatMap((tramo) => {
+  const enMedio = cerrados.flatMap(({ abiertoAt, dineroEnMedio: d }): MovimientoDeDinero[] => d
+    ? [{ cuenta, desde: abiertoAt, at: d.at, efectivoCentavos: centavos(d.monto), tradeNoInformadoCentavos: 0, tipo: d.monto > 0 ? 'deposito' : 'retiro' }] : []);
+  return [...enMedio, ...tramos.flatMap((tramo): MovimientoDeDinero[] => {
     const efectivo = centavos(tramo.fin) - centavos(tramo.inicio);
     if (efectivo === 0) return [];
     const enTramo = lecturas.filter((l) => l.at >= tramo.desde && l.at <= tramo.hasta);
@@ -80,5 +82,5 @@ export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Tra
     const at = enTramo[ultimaDistinta + 1]?.at ?? tramo.hasta;
     return [{ cuenta, desde: tramo.desde, at, efectivoCentavos: efectivo - realizado,
       tradeNoInformadoCentavos: realizado, tipo: clasificar(efectivo, realizado) }];
-  });
+  })];
 }

@@ -145,7 +145,7 @@ export function revisarCambio(datos: Readonly<{
 
       const actual = coberturaDe.get(principal);
       const ids = (ts: readonly TradeClasificado[]) => ts.map(idDeTrade).sort().join();
-      if (actual && ids([actual.broker, ...actual.copiador]) === ids(brokers) && ids(actual.props) === ids(props) && lista(actual.cuentasSinTrade) === lista(sinTrade)
+      if (!bloqueos.length && actual && ids([actual.broker, ...actual.copiador]) === ids(brokers) && ids(actual.props) === ids(props) && lista(actual.cuentasSinTrade) === lista(sinTrade)
         && actual.resultadoBrokerEnCentavos === resultado && JSON.stringify([...actual.reparto]) === JSON.stringify(aMano ?? iguales)) bloquear('SIN_CAMBIOS', 'No cambiaste nada.');
     }
   } else if (cambio.tipo === 'eliminar') {

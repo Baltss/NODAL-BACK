@@ -39,12 +39,14 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
 
   const vidas = cuentas(c);
   const fases = new Map(vidas.map((v) => [v.cuenta, v.programa.fase]));
+  const enGrupo = new Set(c.enCurso.flatMap((g) => g.props));
   const coberturaDe = new Map(c.coberturas.flatMap((x) => [x.broker, ...x.copiador, ...x.props].map((t) => [t, x] as const)));
   const cerradosAMano = new Set(decisiones.filter((d) => d.solucion === 'cerrar_trade').map((d) => d.clave));
   const deNinja = new Set(trades.filter((t) => t.estado === 'closed').map(idDeTrade));
   const estadoDe = (t: TradeClasificado) => {
     if (c.eliminados.has(t)) return 'eliminado' as const;
     if (t.estado !== 'closed') return 'abierto' as const;
+    if (enGrupo.has(t)) return 'espera_al_broker' as const;
     const x = coberturaDe.get(t);
     return !x ? 'props_sin_broker' as const : x.estado === 'ready' ? 'conciliado' as const : x.estado === 'conflict' ? 'en_conflicto' as const : 'sin_cobertura' as const;
   };
@@ -54,6 +56,12 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
     cerrado: cerrados.has(periodo), partidaAt,
     /** Lo que movieron en el mes todos los trades del broker, conciliados o no. */
     resultadoCentavos: c.coberturas.filter((x) => delMes(x.broker)).reduce((total, x) => total + x.resultadoBrokerEnCentavos, 0),
+    /** Trades del broker que siguen abiertos, sean del mes que sean, con las props que están cubriendo. */
+    enCurso: c.enCurso.map(({ broker, props }) => ({
+      clave: claves.cobertura({ broker }), abiertoAt: broker.abiertoAt, cuentaBroker: broker.accountName, orden: broker.orden,
+      direccion: broker.direccion, cantidad: broker.quantity, instrumento: broker.instrumentos.join(' + '),
+      props: props.map((p) => ({ cuenta: p.accountName, orden: p.orden, identidad: identidadDe(p.accountName), cerro: p.estado === 'closed' })),
+    })).reverse(),
     conciliaciones: c.coberturas.filter((x) => x.estado === 'ready' && delMes(x.broker)).map((x) => {
       const brokers = [x.broker, ...x.copiador];
       return {
@@ -64,14 +72,14 @@ export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, pe
         saldoDespuesCentavos: centavos(brokers.at(-1)!.saldoFinal),
         repartoAMano: Boolean(x.manual) && JSON.stringify(x.reparto) !== JSON.stringify(repartirExacto(x.resultadoBrokerEnCentavos, x.reparto.map((l) => l.cuenta))),
         brokers: brokers.map(idDeTrade), props: x.props.map(idDeTrade), cuentasSinTrade: x.cuentasSinTrade,
-        reparto: x.reparto.map((l) => ({ ...l, identidad: identidadDe(l.cuenta), fase: fases.get(l.cuenta) ?? null })),
+        reparto: x.reparto.map((l) => ({ ...l, identidad: identidadDe(l.cuenta), fase: fases.get(l.cuenta) ?? null, sigueAbierta: x.props.some((p) => p.accountName === l.cuenta && p.estado !== 'closed') })),
       };
     }).reverse(),
     // Orden del historial: la hora de la primera ejecución que mandó el conector, lo último arriba.
     trades: c.trades.filter(delMes).sort((a, b) => b.abiertoAt.localeCompare(a.abiertoAt) || a.accountName.localeCompare(b.accountName)).map((t) => {
       const x = coberturaDe.get(t);
       return {
-        id: idDeTrade(t), cuenta: t.accountName, rol: t.rol, identidad: identidadDe(t.accountName), abiertoAt: t.abiertoAt, cerroAt: t.estado === 'closed' ? cierreDe(t) : null,
+        id: idDeTrade(t), orden: t.orden, cuenta: t.accountName, rol: t.rol, identidad: identidadDe(t.accountName), abiertoAt: t.abiertoAt, cerroAt: t.estado === 'closed' ? cierreDe(t) : null,
         direccion: t.direccion, cantidad: t.quantity, instrumento: t.instrumentos.join(' + '), resultadoCentavos: centavos(t.resultado), saldoDespuesCentavos: centavos(t.saldoFinal),
         estado: estadoDe(t), conciliacion: x ? claves.cobertura(x) : null,
         /** Decisión que se puede deshacer desde esta fila: la que lo eliminó, lo cerró a mano o lo dejó separado. */

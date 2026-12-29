@@ -1,3 +1,4 @@
+import { diaDeTrading } from "../Dinero/dia-de-trading";
 import type { FilaTelemetria } from "./estado-en-vivo";
 
 export type Trade = Readonly<{
@@ -20,6 +21,10 @@ export type Trade = Readonly<{
   estado: "closed" | "open" | "settling";
   /** Open, but the broker has shown no position since then: closes on its own after a quiet period. */
   planoQuietoDesde?: string;
+  /** Orden que lo abrió, como la numera Ninja en esa cuenta. */
+  orden: string | null;
+  /** Plata que entró (o salió, en negativo) mientras el trade estaba abierto: no es parte del resultado. */
+  dineroEnMedio: Readonly<{ at: string; monto: number }> | null;
 }>;
 
 const ventanaAsentamientoMs = 10_000;
@@ -101,6 +106,8 @@ type TradeEnCurso = {
   posiciones: Map<string, boolean>;
   filas: FilaTelemetria[];
   vioPosicionAbierta: boolean;
+  /** La lectura de la que salió el saldo inicial. */
+  lecturaInicial: FilaTelemetria | null;
 };
 
 /** Ninja informa posiciones tarde y desordenadas (ráfagas del copiador, PCs lentas) y
@@ -202,10 +209,36 @@ function normalizarLectura(fila: FilaTelemetria): FilaTelemetria | null {
   return fila;
 }
 
+const ordenDe = (ejecucion: FilaTelemetria | undefined) => typeof ejecucion?.payload.orderId === "string" ? ejecucion.payload.orderId : null;
+const enCentavos = (value: unknown) => Math.round(Number(value) * 100);
+
+/**
+ * Un depósito o retiro que se acreditó con el trade abierto. Hacen falta las dos pruebas: entre el
+ * saldo inicial y el final el efectivo se movió distinto que el P&L realizado de Ninja, y se vio el
+ * salto de efectivo, por ese mismo importe, sin que el realizado cambiara. Las comisiones también
+ * mueven uno antes que el otro, pero al final se compensan.
+ */
+function buscarDineroEnMedio(trade: TradeEnCurso): Trade["dineroEnMedio"] {
+  const inicial = trade.lecturaInicial;
+  if (!inicial || trade.saldoFinal === null || enCentavos(inicial.payload.cashValue) !== enCentavos(trade.saldoInicial)) return null;
+  const lecturas = [inicial, ...trade.filas].filter((f) => f.event_type === "balance"
+    && numero(f.payload.cashValue) !== null && numero(f.payload.realizedProfitLoss) !== null);
+  const ultima = lecturas.findLastIndex((f) => enCentavos(f.payload.cashValue) === enCentavos(trade.saldoFinal));
+  // Ninja reinicia el realizado en el corte del día: de un día a otro no se puede comparar.
+  if (ultima < 1 || lecturas[0] !== inicial || diaDeTrading(inicial.occurred_at) !== diaDeTrading(lecturas[ultima].occurred_at)) return null;
+  const cambio = (campo: string, desde: number, hasta: number) => enCentavos(lecturas[hasta].payload[campo]) - enCentavos(lecturas[desde].payload[campo]);
+  const centavos = cambio("cashValue", 0, ultima) - cambio("realizedProfitLoss", 0, ultima);
+  if (centavos === 0) return null;
+  for (let i = 1; i <= ultima; i += 1)
+    if (cambio("cashValue", i - 1, i) === centavos && cambio("realizedProfitLoss", i - 1, i) === 0) return { at: lecturas[i].occurred_at, monto: centavos / 100 };
+  return null;
+}
+
 function terminar(trade: TradeEnCurso, asentadoAt: string | null): Trade {
   const estado = asentadoAt ? "closed" : trade.planoAt ? "settling" : "open";
+  const dineroEnMedio = buscarDineroEnMedio(trade);
   const resultado = trade.saldoInicial !== null && trade.saldoFinal !== null
-    ? Math.round((trade.saldoFinal - trade.saldoInicial) * 100) / 100
+    ? Math.round((trade.saldoFinal - trade.saldoInicial - (dineroEnMedio?.monto ?? 0)) * 100) / 100
     : null;
   return {
     accountName: trade.accountName,
@@ -225,6 +258,8 @@ function terminar(trade: TradeEnCurso, asentadoAt: string | null): Trade {
     resultado,
     asentadoAt,
     estado,
+    orden: ordenDe(trade.filas.find((f) => f.event_type === "execution")),
+    dineroEnMedio,
   };
 }
 
@@ -310,7 +345,7 @@ function separarGiros(
 ): Trade[] {
   if (trade.estado !== "closed" || trade.saldoInicial === null
     || trade.saldoFinal === null || trade.resultado === null
-    || trade.instrumentos.length !== 1) return [trade];
+    || trade.instrumentos.length !== 1 || trade.dineroEnMedio) return [trade];
 
   // Cada ciclo de plano a plano es un trade, en cualquier dirección: un reingreso
   // dentro de la espera de asentamiento (otra cobertura, ráfaga del copiador) no se
@@ -384,6 +419,8 @@ function separarGiros(
       resultado: resultCents / 100,
       asentadoAt: trade.asentadoAt,
       estado: "closed" as const,
+      orden: ordenDe(cycle.ejecuciones[0]),
+      dineroEnMedio: null,
     };
   });
 }
@@ -411,6 +448,7 @@ export function armarTradesDeCuenta(
   const trades: Trade[] = [];
   let previousBalance: number | null = saldoInicialRespaldo;
   let previousObserved = false;
+  let previousReading: FilaTelemetria | null = null;
   let current: TradeEnCurso | null = null;
 
   for (let indiceFila = 0; indiceFila < ordenadas.length; indiceFila += 1) {
@@ -421,6 +459,7 @@ export function armarTradesDeCuenta(
       const asentadoAt = new Date(Date.parse(current.ultimoEventoAt) + ventanaAsentamientoMs).toISOString();
       previousBalance = current.saldoFinal;
       previousObserved = true;
+      previousReading = current.filas.findLast((f) => f.event_type === "balance") ?? null;
       trades.push(...terminarYSeparar(current, asentadoAt));
       current = null;
     }
@@ -428,6 +467,7 @@ export function armarTradesDeCuenta(
     if (current && quiet) {
       previousBalance = saldoPlanoFinal(current)!.cash;
       previousObserved = true;
+      previousReading = current.filas.findLast((f) => f.event_type === "balance") ?? null;
       trades.push(...terminarYSeparar({ ...current, planoAt: quiet.planoAt, saldoFinal: quiet.saldoFinal }, quiet.asentadoAt));
       current = null;
     }
@@ -437,7 +477,7 @@ export function armarTradesDeCuenta(
       // ese efectivo ya tiene descontada la comisión de entrada y no es el saldo previo.
       const reconnectAtRest = fila.payload.reconnect === true && sinActividadDespues(ordenadas, indiceFila, ventanaAsentamientoMs);
       const settled = reconnectAtRest ? numero(fila.payload.cashValue) : efectivoAsentado(fila);
-      if (settled !== null) previousObserved = true;
+      if (settled !== null) { previousObserved = true; previousReading = fila; }
       previousBalance = settled ?? previousBalance ?? numero(fila.payload.cashValue);
       continue;
     }
@@ -469,6 +509,7 @@ export function armarTradesDeCuenta(
         posiciones: new Map<string, boolean>(),
         filas: [],
         vioPosicionAbierta: false,
+        lecturaInicial: previousReading,
       };
     }
 

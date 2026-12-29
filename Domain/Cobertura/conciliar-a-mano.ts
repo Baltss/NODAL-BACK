@@ -74,12 +74,13 @@ export function conciliar(originales: readonly TradeClasificado[], decisiones: r
   }
 
   const libres = trades.filter((t) => !usados.has(t) && !eliminados.has(t));
-  const automaticas = emparejarBrokerYProps(libres);
-  const emparejadas = new Set(automaticas.flatMap((c) => c.props));
+  const { coberturas: automaticas, enCurso } = emparejarBrokerYProps(libres);
+  const emparejadas = new Set([...automaticas, ...enCurso].flatMap((c) => c.props));
   return {
     trades,
     coberturas: [...manuales, ...automaticas].sort((a, b) => a.broker.abiertoAt.localeCompare(b.broker.abiertoAt)),
     propsSinBroker: buscarPropsSinBroker(libres.filter((t) => t.rol === 'prop' && !emparejadas.has(t))),
+    enCurso,
     abiertos: libres.filter((t) => t.estado !== 'closed'),
     eliminados,
     perdidas,

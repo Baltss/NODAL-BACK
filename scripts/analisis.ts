@@ -1,33 +1,22 @@
-// Temporal: saltos de efectivo sin P&L realizado en medio de un trade (solo lectura).
+// Temporal: qué cambia en los datos reales (solo lectura).
 import { db } from '../DataBase/db';
-import { eventosDeUsuario, type NinjaEventoLeido } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { usuariosActivos } from '../Models/Usuarios/MD_TB_Usuarios';
-import { armarTrades } from '../Services/Trades/SV_Trades';
+import { datosDeNinja } from '../Services/Titular/SV_DatosDeNinja';
+import { titularDeHoy } from '../Services/Titular/SV_Titular';
+import { conciliar } from '../Domain/Cobertura/conciliar-a-mano';
+import { clasificarTrades } from '../Services/Coberturas/SV_Coberturas';
+import { brokerDelTitular } from '../Services/Broker/SV_Broker';
 for (const u of await usuariosActivos(db())) {
-  const filas = await eventosDeUsuario(db(), u.id, '-infinity');
-  const por = new Map<string, NinjaEventoLeido[]>();
-  for (const f of filas) (por.get(f.account_name) ?? por.set(f.account_name, []).get(f.account_name)!).push(f);
-  const trades = armarTrades(filas);
-  const cuantos: Record<string, number> = {};
-  for (const t of trades) {
-    const f = por.get(t.accountName)!; const fin = t.asentadoAt ?? t.ultimoEventoAt;
-    const bal = f.filter((x) => x.event_type === 'balance' && Number(x.payload.cashValue) > 0 && typeof x.payload.realizedProfitLoss === 'number');
-    const ej = f.filter((x) => x.event_type === 'execution').map((x) => Date.parse(x.occurred_at));
-    const i0 = bal.findLastIndex((x) => x.occurred_at < t.abiertoAt);
-    let acum = 0;
-    for (let i = Math.max(1, i0 + 1); i < bal.length && bal[i].occurred_at <= fin; i += 1) {
-      const [a, b] = [bal[i - 1], bal[i]];
-      const d = Math.round((Number(b.payload.cashValue) - Number(a.payload.cashValue)) * 100) - Math.round((Number(b.payload.realizedProfitLoss) - Number(a.payload.realizedProfitLoss)) * 100);
-      if (!d) continue;
-      acum += d;
-      const at = Date.parse(b.occurred_at); const cerca = Math.min(...ej.map((e) => Math.abs(e - at))) / 1000;
-      const k = `${/^\d+$/.test(t.accountName) ? 'broker' : 'prop'} ${cerca <= 2 ? 'a menos de 2s de una ejecución' : cerca <= 10 ? '2 a 10s' : 'lejos'}`;
-      cuantos[k] = (cuantos[k] ?? 0) + 1;
-      if (cerca > 2) console.log('AN SALTO', t.accountName, 'trade', t.abiertoAt, 'at', b.occurred_at, 'd', d / 100, 'ejec a', cerca, 's | antes', a.occurred_at, a.payload.cashValue, a.payload.realizedProfitLoss, '| despues', b.payload.cashValue, b.payload.realizedProfitLoss, b.payload.netLiquidation, 'recon', a.payload.netLiquidation);
-    }
-    if (acum) { cuantos['trade que no compensa'] = (cuantos['trade que no compensa'] ?? 0) + 1; console.log('AN NETO', t.accountName, t.abiertoAt, t.planoAt, t.estado, acum / 100, 'res', t.resultado); }
+  const t = await titularDeHoy(db(), u.id);
+  for (const x of t.estado.trades.filter((x) => x.dineroEnMedio)) console.log('AN MEDIO', x.accountName, x.abiertoAt, x.planoAt, 'res', x.resultado, JSON.stringify(x.dineroEnMedio), x.saldoInicial, x.saldoFinal);
+  const estados: Record<string, number> = {};
+  for (const c of t.estado.coberturas) {
+    const k = `${c.estado}${c.manual ? ' a mano' : ''}`; estados[k] = (estados[k] ?? 0) + 1;
+    if (c.copiador.length || c.props.some((p) => p.estado !== 'closed')) console.log('AN COB', c.estado, c.broker.accountName, c.broker.abiertoAt, c.resultadoBrokerEnCentavos / 100, 'props', c.props.map((p) => p.accountName.slice(-3) + (p.estado === 'closed' ? '' : '*')).join(','), 'copiador', c.copiador.map((x) => `${x.abiertoAt} ${x.resultado}`).join(';'));
   }
-  console.log('AN FIN', u.nombre, trades.length, JSON.stringify(cuantos));
-  if (u.nombre.startsWith('Baltazar')) for (const x of por.get('2234971')!.filter((x) => x.occurred_at >= '2026-12-11T16:22:40' && x.occurred_at <= '2026-12-11T16:32:00' && x.event_type !== 'balance')) console.log('AN CRUDO', x.occurred_at, x.event_type, x.payload.orderAction ?? x.payload.marketPosition, x.payload.quantity, x.payload.price ?? '', x.payload.orderId ?? '');
+  const r = conciliar(clasificarTrades((await datosDeNinja(db(), u.id)).cuentas, t.decisiones), t.decisiones);
+  console.log('AN CURSO', JSON.stringify(r.enCurso.map((g) => [g.broker.accountName, g.broker.abiertoAt, g.broker.orden, g.props.length])), 'abiertos', JSON.stringify(r.abiertos.map((x) => [x.accountName, x.abiertoAt])));
+  const b = await brokerDelTitular(db(), u.id, '2026-12');
+  console.log('AN FIN', u.nombre, JSON.stringify(estados), 'props sin broker', t.estado.propsSinBroker.length, 'saldo', b.saldoCentavos / 100, 'dif', b.diferenciaCentavos, 'trades', b.resultadoTradesCentavos / 100, 'dep', b.depositosCentavos / 100, 'ret', b.retirosCentavos / 100, 'pend', JSON.stringify(b.pendientes.map((p) => [p.at, p.resultadoCentavos / 100])));
 }
 await db().end();

@@ -10,7 +10,7 @@ const trade = (cuenta: string, m: number, v: Partial<TradeClasificado> = {}): Tr
   const broker = /^\d+$/.test(cuenta);
   return { accountName: cuenta, connectionName: 'X', cuentaId: cuenta, rol: broker ? 'broker' : 'prop', direccion: broker ? 'Long' : 'Short',
     abiertoAt: min(m), planoAt: min(m + 5), ultimoEventoAt: min(m + 5), asentadoAt: min(m + 5, 10), instrumentos: ['NQ MAR27'], quantity: 1, cantidadEjecuciones: 2,
-    saldoInicial: 1000, saldoFinal: 1300, resultado: 300, minimoNetLiq: 1000, minimoNetLiqAt: null, eventoAperturaId: 1, estado: 'closed', ...v };
+    saldoInicial: 1000, saldoFinal: 1300, resultado: 300, minimoNetLiq: 1000, minimoNetLiqAt: null, eventoAperturaId: 1, estado: 'closed', orden: null, dineroEnMedio: null, ...v };
 };
 // 13:00 broker con L1, L2 y L3. 13:20 broker con L1 y L2. 13:40 broker solo (la PC de la identidad estaba apagada).
 const [b1, l1, l2, l3] = [trade('2234971', 0), trade('L1', 0), trade('L2', 0), trade('L3', 0)];

@@ -301,4 +301,37 @@ describe("casos reales de diciembre", () => {
     expect(trades).toHaveLength(1);
     expect(trades[0]).toMatchObject({ saldoInicial: 9_698.4, saldoFinal: 8_009.4, resultado: -1_689, minimoNetLiq: 8_009.4 });
   });
+
+  describe("plata que entra o sale con el trade abierto", () => {
+    const saldo = (id: number, hora: string, cash: number, realizado: number, flotante = 0) =>
+      fila(id, "balance", `2026-12-11T${hora}Z`, { cashValue: cash, netLiquidation: Math.round((cash + flotante) * 100) / 100, unrealizedProfitLoss: flotante, realizedProfitLoss: realizado });
+    const ejecucion = (id: number, hora: string, orderAction: string, orderId: string) => fila(id, "execution", `2026-12-11T${hora}Z`, { executionId: `x${id}`, orderId, orderAction, quantity: 1, price: 26_500 }, "NQ 03-27");
+    const posicion = (id: number, hora: string, marketPosition: string, quantity: number) => fila(id, "position", `2026-12-11T${hora}Z`, { marketPosition, quantity }, "NQ 03-27");
+    /** Con las comisiones como las manda Ninja: primero baja el efectivo y enseguida el realizado. */
+    const armar = (enMedio: FilaTelemetria[], efectivoFinal: number, realizadoFinal: number, realizadoPrevio = -2539) => armarTradesDeCuenta([
+      saldo(1, "16:20:00.000", 20_000, realizadoPrevio),
+      ejecucion(2, "16:22:47.340", "Buy", "22081685001"), saldo(3, "16:22:47.350", 19_998.62, realizadoPrevio), posicion(4, "16:22:47.360", "Long", 1), saldo(5, "16:22:47.400", 19_997.13, realizadoPrevio - 2.87, 10),
+      ...enMedio,
+      ejecucion(20, "16:31:30.940", "Sell", "22081685130"), posicion(21, "16:31:41.125", "Flat", 0), saldo(22, "16:31:41.200", efectivoFinal, realizadoFinal),
+    ], new Date("2026-12-11T17:00:00Z"));
+
+    it("un retiro en medio se separa del resultado (tu trade del 11/12: el efectivo subió 2.933 y ganó 4.993)", () => {
+      const [trade] = armar([saldo(10, "16:25:00.000", 17_937.13, -2541.87, 900)], 22_933, 2_454);
+      expect(trade).toMatchObject({ resultado: 4_993, saldoInicial: 20_000, saldoFinal: 22_933, dineroEnMedio: { at: "2026-12-11T16:25:00.000Z", monto: -2_060 }, orden: "22081685001", estado: "closed" });
+    });
+    it("un depósito también", () => {
+      expect(armar([saldo(10, "16:25:00.000", 24_974.13, -2541.87, 900)], 25_477, -2_039)[0]).toMatchObject({ resultado: 500, dineroEnMedio: { monto: 4_977 } });
+    });
+    it("las comisiones, solas, no son un movimiento de plata", () => {
+      expect(armar([], 20_500, -2_039)[0]).toMatchObject({ resultado: 500, dineroEnMedio: null });
+    });
+    it("al reconectar, el realizado en 0 no inventa un movimiento: hace falta ver el salto del efectivo", () => {
+      expect(armar([saldo(10, "16:25:00.000", 19_997.13, 0, 900)], 20_500, 500)[0]).toMatchObject({ resultado: 500, dineroEnMedio: null });
+    });
+    it("de un día de trading a otro el realizado se reinicia y no se puede comparar", () => {
+      const [trade] = armarTradesDeCuenta([saldo(1, "21:50:00.000", 20_000, 700), ejecucion(2, "21:55:00.000", "Buy", "1"), posicion(3, "21:55:00.100", "Long", 1), saldo(4, "21:56:00.000", 19_997, 697, 10),
+        saldo(5, "22:05:00.000", 20_697, 697, 10), ejecucion(6, "22:10:00.000", "Sell", "2"), posicion(7, "22:10:00.100", "Flat", 0), saldo(8, "22:10:00.200", 21_200, 503)], new Date("2026-12-11T23:00:00Z"));
+      expect(trade).toMatchObject({ resultado: 1_200, dineroEnMedio: null });
+    });
+  });
 });

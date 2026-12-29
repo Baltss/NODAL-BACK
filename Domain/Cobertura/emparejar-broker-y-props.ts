@@ -23,12 +23,18 @@ export type Cobertura = Readonly<{
   manual: Readonly<{ clave: string; motivo: string }> | null;
 }>;
 
+/** Un trade del broker todavía abierto y las props que está cubriendo; alguna puede haber cerrado antes. */
+export type GrupoEnCurso = Readonly<{ broker: TradeClasificado; props: readonly TradeClasificado[] }>;
+
 // El copiador puede informar la apertura prop algunos segundos después que la
 // cobertura aun cuando pertenecen al mismo disparo operativo.
 const toleranciaAperturaPorDefectoMs = 20_000;
 const toleranciaCierrePorDefectoMs = 2_000;
-/** Un trade del broker que abre hasta 5 s después de que la misma cuenta cerró otro es del copiador. */
-export const ventanaCopiadorMs = 5_000;
+/**
+ * Un trade del broker sin props que abre hasta 15 s después de que terminó un grupo es una orden falsa del
+ * copiador. En diciembre de 2026 abrieron a los 0,3 a 2,6 s; el trade a mano más seguido, a los 35 s.
+ */
+export const ventanaCopiadorMs = 15_000;
 
 function compartenPC(left: TradeClasificado, right: TradeClasificado) {
   return Boolean(left.pcs?.some((pc) => right.pcs?.includes(pc)));
@@ -84,18 +90,36 @@ function brokerDeLaProp(prop: TradeClasificado, brokers: readonly TradeClasifica
   return enSuPC.length === 1 ? { broker: enSuPC[0], ambigua: false } : { broker: null, ambigua: true, candidatos };
 }
 
-/**
- * Trades del broker que abren mientras el trade anterior de la misma cuenta está
- * cerrando, o hasta 5 s después de quedar plano: candidatos a órdenes del copiador.
- * Devuelve para cada uno el trade principal del que dependen.
- */
+const cierreDe = (t: Trade) => t.planoAt ?? t.ultimoEventoAt;
+const porApertura = (a: Trade, b: Trade) => a.abiertoAt.localeCompare(b.abiertoAt);
+
+/** Trades del broker que abren mientras el anterior de la misma cuenta cierra, o enseguida: no le disputan las props. */
 function candidatosDeCopiador(brokers: readonly TradeClasificado[]) {
-  const ordenados = [...brokers].sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
+  const ordenados = [...brokers].sort(porApertura);
+  return new Set(ordenados.filter((trade, i) => {
+    const anterior = ordenados.slice(0, i).findLast((otro) => otro.accountName === trade.accountName);
+    return anterior?.planoAt && trade.abiertoAt > anterior.abiertoAt && Date.parse(trade.abiertoAt) - Date.parse(anterior.planoAt) <= ventanaCopiadorMs;
+  }));
+}
+
+/**
+ * A qué trade principal pertenece cada orden falsa del copiador. Mientras un grupo (broker y sus props) está
+ * en trade no se abre otro: un trade del broker sin props que aparece ahí, o enseguida de que cierra el
+ * último del grupo, es del copiador.
+ */
+function ordenesDelCopiador(brokers: readonly TradeClasificado[], propsDe: ReadonlyMap<TradeClasificado, readonly TradeClasificado[]>) {
   const padre = new Map<TradeClasificado, TradeClasificado>();
-  for (const [i, trade] of ordenados.entries()) {
-    const anterior = ordenados.slice(0, i).reverse().find((otro) => otro.accountName === trade.accountName);
-    if (!anterior?.planoAt || trade.abiertoAt <= anterior.abiertoAt) continue;
-    if (Date.parse(trade.abiertoAt) - Date.parse(anterior.planoAt) <= ventanaCopiadorMs) padre.set(trade, padre.get(anterior) ?? anterior);
+  const grupo = new Map<string, { principal: TradeClasificado; fin: string }>();
+  for (const trade of [...brokers].sort(porApertura)) {
+    const actual = grupo.get(trade.accountName);
+    if (actual && !propsDe.has(trade) && trade.abiertoAt > actual.principal.abiertoAt && Date.parse(trade.abiertoAt) - Date.parse(actual.fin) <= ventanaCopiadorMs) {
+      padre.set(trade, actual.principal);
+      if (cierreDe(trade) > actual.fin) actual.fin = cierreDe(trade);
+      continue;
+    }
+    // Una prop trabada abierta no dice cuándo terminó: no estira el grupo.
+    const cierres = [trade, ...(propsDe.get(trade) ?? []).filter((p) => p.estado === "closed")].map(cierreDe).sort();
+    grupo.set(trade.accountName, { principal: trade, fin: cierres.at(-1)! });
   }
   return padre;
 }
@@ -111,16 +135,16 @@ export function contarPropsDelBroker(
 }
 
 /**
- * Arma la cobertura de cada trade cerrado del broker con las props del mismo titular,
- * de cualquiera de sus PCs: dirección contraria, mismo instrumento (NQ = MNQ) y
- * posiciones que se solapan en el tiempo.
+ * Arma el grupo de cada trade del broker con las props del mismo titular, de cualquiera de sus
+ * PCs: dirección contraria, mismo instrumento (NQ = MNQ) y posiciones que se solapan en el
+ * tiempo. El grupo existe desde que abren, sin esperar que cierren. Cuando el broker cierra ya se
+ * sabe cuánto le toca a cada prop y es una cobertura; mientras sigue abierto, va en `enCurso`.
  */
 export function emparejarBrokerYProps(
   trades: readonly TradeClasificado[],
   toleranciaAperturaMs = toleranciaAperturaPorDefectoMs,
-): Cobertura[] {
-  const closed = trades.filter((trade) => trade.estado === "closed");
-  const brokers = closed.filter((trade) => trade.rol === "broker");
+): { coberturas: Cobertura[]; enCurso: GrupoEnCurso[] } {
+  const brokers = trades.filter((trade) => trade.rol === "broker");
   const candidatos = candidatosDeCopiador(brokers);
   const principales = brokers.filter((broker) => !candidatos.has(broker));
   const propsDe = new Map<TradeClasificado, TradeClasificado[]>();
@@ -133,14 +157,19 @@ export function emparejarBrokerYProps(
     if (decision.ambigua) decision.candidatos?.forEach((broker) => ambiguos.add(broker));
     return !decision.broker && !decision.ambigua;
   });
-  asignar(asignar(closed.filter((trade) => trade.rol === "prop"), principales), [...candidatos.keys()]);
-  const padreCopiador = new Map([...candidatos].filter(([trade]) => !propsDe.has(trade)));
-
-  return brokers.filter((broker) => !padreCopiador.has(broker)).map((broker) => {
-    const copiador = brokers.filter((trade) => padreCopiador.get(trade) === broker);
-    // Una cuenta prop vista desde dos PCs participa una sola vez.
+  asignar(asignar(trades.filter((trade) => trade.rol === "prop"), principales), [...candidatos]);
+  const cerrados = brokers.filter((trade) => trade.estado === "closed");
+  const padreCopiador = ordenesDelCopiador(cerrados, propsDe);
+  // Una cuenta prop vista desde dos PCs participa una sola vez.
+  const propsUnicas = (broker: TradeClasificado) => {
     const vistas = new Set<string>();
-    const candidates = (propsDe.get(broker) ?? []).filter((prop) => !vistas.has(prop.accountName) && vistas.add(prop.accountName));
+    return (propsDe.get(broker) ?? []).filter((prop) => !vistas.has(prop.accountName) && vistas.add(prop.accountName));
+  };
+
+  const enCurso = brokers.filter((broker) => broker.estado !== "closed").map((broker) => ({ broker, props: propsUnicas(broker) }));
+  const coberturas = cerrados.filter((broker) => !padreCopiador.has(broker)).map((broker): Cobertura => {
+    const copiador = cerrados.filter((trade) => padreCopiador.get(trade) === broker);
+    const candidates = propsUnicas(broker);
     const sinResultado = [broker, ...copiador].some((trade) => trade.resultado === null);
     const resultado = sinResultado ? null
       : redondearComoPlanilla([broker, ...copiador].reduce((total, trade) => total + trade.resultado! * 100, 0));
@@ -169,6 +198,7 @@ export function emparejarBrokerYProps(
       manual: null,
     };
   });
+  return { coberturas, enCurso };
 }
 
 export function conflictosDeCuentaBroker(

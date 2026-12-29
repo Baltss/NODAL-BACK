@@ -5,7 +5,7 @@ import { claves } from '../Incidencias/claves';
 import { detectarMovimientosDeDinero, lecturasPlanas } from './detectar-movimientos-de-dinero';
 
 const trade = (abiertoAt: string, planoAt: string, saldoInicial: number, saldoFinal: number): Trade => ({
-  accountName: '2234971', connectionName: 'Live', direccion: 'Long', quantity: 1, instrumentos: ['NQ 03-27'], cantidadEjecuciones: 2,
+  accountName: '2234971', connectionName: 'Live', direccion: 'Long', quantity: 1, instrumentos: ['NQ 03-27'], cantidadEjecuciones: 2, orden: null, dineroEnMedio: null,
   abiertoAt, planoAt, ultimoEventoAt: planoAt, asentadoAt: planoAt, estado: 'closed', eventoAperturaId: 1,
   saldoInicial, saldoFinal, resultado: Math.round((saldoFinal - saldoInicial) * 100) / 100, minimoNetLiq: null, minimoNetLiqAt: null
 });
@@ -50,5 +50,11 @@ describe('detectarMovimientosDeDinero', () => {
     expect(claveDe([t1], filas)).toEqual(esperado);
     expect(claveDe([t1], [...filas, lectura('2026-12-28T20:00:00Z', 10_500, 0)])).toEqual(esperado);
     expect(claveDe([t1, trade('2026-12-28T21:00:00Z', '2026-12-28T21:05:00Z', 10_500, 10_600)], filas)).toEqual(esperado);
+  });
+
+  it('lo que se movió en medio de un trade aparece una sola vez, con la clave de ese trade', () => {
+    const t = { ...trade('2026-12-11T16:22:47Z', '2026-12-11T16:31:41Z', 20_000, 22_933), resultado: 4_993, dineroEnMedio: { at: '2026-12-11T16:25:00Z', monto: -2_060 } };
+    expect(detectarMovimientosDeDinero('2234971', [t], lecturasPlanas([lectura('2026-12-11T16:40:00Z', 22_933, 2_454)]))).toEqual([
+      { cuenta: '2234971', desde: '2026-12-11T16:22:47Z', at: '2026-12-11T16:25:00Z', efectivoCentavos: -206_000, tradeNoInformadoCentavos: 0, tipo: 'retiro' }]);
   });
 });
