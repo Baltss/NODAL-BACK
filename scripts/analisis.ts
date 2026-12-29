@@ -1,51 +1,33 @@
-// Temporal: tolerancias reales para los escenarios (solo lectura).
+// Temporal: saltos de efectivo sin P&L realizado en medio de un trade (solo lectura).
 import { db } from '../DataBase/db';
 import { eventosDeUsuario, type NinjaEventoLeido } from '../Models/Ninja/MD_TB_NinjaEventos';
 import { usuariosActivos } from '../Models/Usuarios/MD_TB_Usuarios';
-import { leerCuentas } from '../Services/Trades/SV_Trades';
-import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
-import { decisionesVigentes } from '../Models/Decisiones/MD_TB_Decisiones';
-const PUNTO: Record<string, number> = { NQ: 20, MNQ: 2, ES: 50, MES: 5 };
-const seg = (a: string, b: string) => Math.round((Date.parse(b) - Date.parse(a)) / 100) / 10;
-const c2 = (v: number) => Math.round(v * 100) / 100;
+import { armarTrades } from '../Services/Trades/SV_Trades';
 for (const u of await usuariosActivos(db())) {
   const filas = await eventosDeUsuario(db(), u.id, '-infinity');
   const por = new Map<string, NinjaEventoLeido[]>();
   for (const f of filas) (por.get(f.account_name) ?? por.set(f.account_name, []).get(f.account_name)!).push(f);
-  const r = armarCoberturas(leerCuentas(filas), await decisionesVigentes(db(), u.id));
-  const cuenta: Record<string, number> = {};
-  const contar = (k: string) => { cuenta[k] = (cuenta[k] ?? 0) + 1; };
-  for (const t of r.trades.filter((t) => t.estado === 'closed' && t.resultado !== null)) {
-    const f = por.get(t.accountName)!;
-    const bal = f.filter((x) => x.event_type === 'balance' && typeof x.payload.realizedProfitLoss === 'number' && typeof x.payload.cashValue === 'number' && Number(x.payload.cashValue) > 0);
-    const antes = bal.filter((x) => x.occurred_at < t.abiertoAt).at(-1), despues = bal.filter((x) => x.occurred_at >= t.abiertoAt && x.occurred_at <= (t.asentadoAt ?? t.ultimoEventoAt)).at(-1);
-    let bruto = 0, neto = 0, contratos = 0; const vistas = new Set<string>();
-    for (const x of f.filter((x) => x.event_type === 'execution' && x.occurred_at >= t.abiertoAt && x.occurred_at <= (t.planoAt ?? t.ultimoEventoAt))) {
-      const id = String(x.payload.executionId); if (vistas.has(id)) continue; vistas.add(id);
-      const s = /^buy/i.test(String(x.payload.orderAction)) ? 1 : -1, q = Number(x.payload.quantity);
-      neto += s * q; contratos += q; bruto -= s * q * Number(x.payload.price) * (PUNTO[(x.instrument ?? '').split(' ')[0]] ?? 0);
+  const trades = armarTrades(filas);
+  const cuantos: Record<string, number> = {};
+  for (const t of trades) {
+    const f = por.get(t.accountName)!; const fin = t.asentadoAt ?? t.ultimoEventoAt;
+    const bal = f.filter((x) => x.event_type === 'balance' && Number(x.payload.cashValue) > 0 && typeof x.payload.realizedProfitLoss === 'number');
+    const ej = f.filter((x) => x.event_type === 'execution').map((x) => Date.parse(x.occurred_at));
+    const i0 = bal.findLastIndex((x) => x.occurred_at < t.abiertoAt);
+    let acum = 0;
+    for (let i = Math.max(1, i0 + 1); i < bal.length && bal[i].occurred_at <= fin; i += 1) {
+      const [a, b] = [bal[i - 1], bal[i]];
+      const d = Math.round((Number(b.payload.cashValue) - Number(a.payload.cashValue)) * 100) - Math.round((Number(b.payload.realizedProfitLoss) - Number(a.payload.realizedProfitLoss)) * 100);
+      if (!d) continue;
+      acum += d;
+      const at = Date.parse(b.occurred_at); const cerca = Math.min(...ej.map((e) => Math.abs(e - at))) / 1000;
+      const k = `${/^\d+$/.test(t.accountName) ? 'broker' : 'prop'} ${cerca <= 2 ? 'a menos de 2s de una ejecución' : cerca <= 10 ? '2 a 10s' : 'lejos'}`;
+      cuantos[k] = (cuantos[k] ?? 0) + 1;
+      if (cerca > 2) console.log('AN SALTO', t.accountName, 'trade', t.abiertoAt, 'at', b.occurred_at, 'd', d / 100, 'ejec a', cerca, 's | antes', a.occurred_at, a.payload.cashValue, a.payload.realizedProfitLoss, '| despues', b.payload.cashValue, b.payload.realizedProfitLoss, b.payload.netLiquidation, 'recon', a.payload.netLiquidation);
     }
-    const real = antes && despues ? c2(Number(despues.payload.realizedProfitLoss) - Number(antes.payload.realizedProfitLoss)) : null;
-    const costo = neto === 0 ? c2(bruto - t.resultado!) : null;
-    contar(`${t.rol} realizado ${real === null ? 'falta' : Math.abs(real - t.resultado!) < 0.01 ? 'igual' : 'distinto'} | costo ${costo === null ? 'incompleto' : costo >= 0 && costo <= contratos * 5 ? 'normal' : 'raro'}`);
-    if (t.rol === 'broker' && (real === null || Math.abs(real - t.resultado!) >= 0.01 || costo === null || costo < 0 || costo > contratos * 5))
-      console.log('AN DIF', t.accountName, t.abiertoAt, t.planoAt, 'efectivo', t.resultado, 'realizado', real, 'bruto', neto === 0 ? c2(bruto) : `neto ${neto}`, 'contratos', contratos);
-    if (t.rol === 'prop' && real !== null && Math.abs(real - t.resultado!) >= 0.01 && costo !== null && costo >= 0 && costo <= contratos * 5) contar('prop: efectivo+ejecuciones coinciden, realizado no');
+    if (acum) { cuantos['trade que no compensa'] = (cuantos['trade que no compensa'] ?? 0) + 1; console.log('AN NETO', t.accountName, t.abiertoAt, t.planoAt, t.estado, acum / 100, 'res', t.resultado); }
   }
-  console.log('AN CUENTAS', u.nombre, JSON.stringify(cuenta));
-  const cierre = (t: { planoAt: string | null; ultimoEventoAt: string }) => t.planoAt ?? t.ultimoEventoAt;
-  const props = r.trades.filter((t) => t.rol === 'prop');
-  for (const c of r.coberturas) {
-    const b = c.broker, prev = r.trades.filter((t) => t.rol === 'broker' && t.accountName === b.accountName && t.abiertoAt < b.abiertoAt).at(-1);
-    const pcierre = props.map(cierre).filter((x) => x <= b.abiertoAt).sort().at(-1);
-    const abiertas = props.filter((p) => p.abiertoAt < b.abiertoAt && cierre(p) > b.abiertoAt).length;
-    if (c.estado !== 'ready' || c.copiador.length) console.log('AN COB', c.estado, b.accountName, b.abiertoAt, b.direccion, b.quantity, b.instrumentos.join('+'), 'dura', seg(b.abiertoAt, cierre(b)), 'res', c.resultadoBrokerEnCentavos / 100,
-      '| tras broker', prev ? seg(cierre(prev), b.abiertoAt) : '-', 'dir prev', prev?.direccion ?? '-', '| tras prop', pcierre ? seg(pcierre, b.abiertoAt) : '-', '| props abiertas', abiertas, '| copiador', c.copiador.map((x) => `${seg(cierre(b), x.abiertoAt)}s ${x.direccion} ${x.quantity} dura ${seg(x.abiertoAt, cierre(x))} ${x.resultado}`).join(' ; '));
-    if (c.props.length) { contar(`apertura ${Math.min(30, Math.ceil(Math.max(...c.props.map((p) => Math.abs(seg(b.abiertoAt, p.abiertoAt))))))}s`);
-      const dif = Math.max(...c.props.map((p) => seg(cierre(b), cierre(p)))); contar(`cierre prop-broker ${dif < -5 ? '<-5' : dif > 5 ? '>5' : '±5'}s`); }
-  }
-  console.log('AN TIEMPOS', u.nombre, JSON.stringify(Object.fromEntries(Object.entries(cuenta).filter(([k]) => /^(apertura|cierre)/.test(k)))));
-  const ej = filas.filter((f) => f.event_type === 'execution').slice(-6);
-  for (const e of ej) console.log('AN ORDEN', e.account_name, e.occurred_at, JSON.stringify(e.payload));
+  console.log('AN FIN', u.nombre, trades.length, JSON.stringify(cuantos));
+  if (u.nombre.startsWith('Baltazar')) for (const x of por.get('2234971')!.filter((x) => x.occurred_at >= '2026-12-11T16:22:40' && x.occurred_at <= '2026-12-11T16:32:00' && x.event_type !== 'balance')) console.log('AN CRUDO', x.occurred_at, x.event_type, x.payload.orderAction ?? x.payload.marketPosition, x.payload.quantity, x.payload.price ?? '', x.payload.orderId ?? '');
 }
 await db().end();
