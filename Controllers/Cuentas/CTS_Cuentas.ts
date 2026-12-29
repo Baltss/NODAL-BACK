@@ -2,13 +2,14 @@ import type { Request, Response } from 'express';
 import { db } from '../../DataBase/db';
 import type { CambioDeCuenta } from '../../Domain/Cuentas/revisar-cambios-de-cuenta';
 import { cambiarCuentas, cuentasPropDelTitular } from '../../Services/Cuentas/SV_CuentasProp';
-import { entero, leerCambios, texto } from '../leer-pedido';
+import { billeteraONada, entero, leerCambios, texto } from '../leer-pedido';
 
 
 /** Forma del pedido. Qué se puede cambiar lo decide el dominio. */
-function leerCambio({ tipo, cuenta, clave, centavos, origen, recibidoCentavos, plan }: Record<string, unknown>): CambioDeCuenta | null {
-  if (tipo === 'precio') return texto(cuenta) && entero(centavos) && (origen === 'aporte_trader' || origen === 'saldo_generado') ? { tipo, cuenta, centavos, origen } : null;
-  if (tipo === 'payout') return texto(clave) && entero(recibidoCentavos) ? { tipo, clave, recibidoCentavos } : null;
+function leerCambio({ tipo, cuenta, clave, centavos, billetera, dia, recibidoCentavos, plan }: Record<string, unknown>): CambioDeCuenta | null {
+  const de = billeteraONada(billetera);
+  if (tipo === 'precio') return texto(cuenta) && entero(centavos) && de !== undefined ? { tipo, cuenta, centavos, billetera: de } : null;
+  if (tipo === 'payout') return texto(clave) && entero(recibidoCentavos) && texto(dia) && de !== undefined ? { tipo, clave, recibidoCentavos, billetera: de, dia } : null;
   if (tipo === 'no_es_payout' || tipo === 'deshacer') return texto(clave) ? { tipo, clave } : null;
   if (tipo === 'plan') return texto(cuenta) && (plan === 'Growth' || plan === 'Pro') ? { tipo, cuenta, plan } : null;
   if (tipo === 'piso') return texto(cuenta) && entero(centavos) ? { tipo, cuenta, centavos } : null;

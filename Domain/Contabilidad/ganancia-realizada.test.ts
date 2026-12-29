@@ -83,3 +83,12 @@ describe('calcularComisionDeMesa', () => {
     expect(calcularComisionDeMesa(4_000_000).centavos).toBe(1_000_000);
   });
 });
+
+describe('calcularComisionDeMesa: acuerdo individual', () => {
+  it('reemplaza a los tramos, también cuando es 0', () => {
+    expect(calcularComisionDeMesa(100_005, 4_000)).toEqual({ centavos: 40_002, etiqueta: '40%' });
+    expect(calcularComisionDeMesa(100_000, 0)).toEqual({ centavos: 0, etiqueta: '0%' });
+    expect(calcularComisionDeMesa(-100_000, 4_000).centavos).toBe(0);
+    expect(calcularComisionDeMesa(100_000, null).centavos).toBe(50_000);
+  });
+});

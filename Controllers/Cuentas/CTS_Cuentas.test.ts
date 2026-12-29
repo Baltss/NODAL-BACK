@@ -62,15 +62,15 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
   });
 
   it('carga el precio, lo corrige y lo suma al arrastre', async () => {
-    expect(await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 10_000, origen: 'aporte_trader' })).toMatchObject({ status: 200, ok: true });
-    await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 13_415, origen: 'saldo_generado' });
-    expect(await ver(NUEVA)).toMatchObject({ faltaPrecio: false, precio: { centavos: 13_415, origen: 'saldo_generado' }, arrastreCentavos: 30_000 - 13_415 });
+    expect(await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 10_000, billetera: 'personal' })).toMatchObject({ status: 200, ok: true });
+    await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 13_415, billetera: null });
+    expect(await ver(NUEVA)).toMatchObject({ faltaPrecio: false, precio: { centavos: 13_415, billetera: null }, arrastreCentavos: 30_000 - 13_415 });
     expect((await db().query(`select count(*)::int n from decisiones where clave = 'precio:${NUEVA}' and anulada_at is null`)).rows[0].n).toBe(1);
   });
 
   it('registra el payout con lo recibido y se puede deshacer', async () => {
     const { clave } = (await pedir('')).payouts[0];
-    expect(await cambiar({ tipo: 'payout', clave, recibidoCentavos: 178_842 })).toMatchObject({ ok: true });
+    expect(await cambiar({ tipo: 'payout', clave, recibidoCentavos: 178_842, dia: new Date().toISOString().slice(0, 10) })).toMatchObject({ ok: true });
     expect((await pedir('')).payouts[0]).toMatchObject({ estado: 'registrado', recibidoCentavos: 178_842 });
     expect((await ver(FUNDED)).movimientos[0]).toMatchObject({ tipo: 'payout', resultadoCentavos: -200_000, arrastreCentavos: 178_842 });
     await cambiar({ tipo: 'deshacer', clave });
@@ -88,9 +88,9 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
   });
 
   it('si uno no se puede, no guarda ninguno; y rechaza lo mal formado', async () => {
-    expect(await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 1, origen: 'aporte_trader' }, { tipo: 'precio', cuenta: VIEJA, centavos: 1, origen: 'aporte_trader' })).toMatchObject({ status: 422, code: 'CAMBIO_INVALIDO' });
+    expect(await cambiar({ tipo: 'precio', cuenta: NUEVA, centavos: 1, billetera: 'personal' }, { tipo: 'precio', cuenta: VIEJA, centavos: 1, billetera: 'personal' })).toMatchObject({ status: 422, code: 'CAMBIO_INVALIDO' });
     expect((await ver(NUEVA)).precio.centavos).toBe(13_415);
-    for (const malo of [{ tipo: 'precio', cuenta: NUEVA, centavos: '1', origen: 'aporte_trader' }, { tipo: 'borrar' }, null]) expect((await cambiar(malo as object)).code).toBe('PEDIDO_INVALIDO');
+    for (const malo of [{ tipo: 'precio', cuenta: NUEVA, centavos: '1', billetera: 'personal' }, { tipo: 'borrar' }, null]) expect((await cambiar(malo as object)).code).toBe('PEDIDO_INVALIDO');
     expect((await pedir('/cambios', { cambios: [] })).code).toBe('PEDIDO_INVALIDO');
   });
 });

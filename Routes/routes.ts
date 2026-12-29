@@ -7,6 +7,8 @@ import { CambiarOperaciones_CTS, OBR_Operaciones_CTS } from '../Controllers/Oper
 import { Entrar_CTS, OBR_Sesion_CTS, Salir_CTS } from '../Controllers/Sesion/CTS_Sesion';
 import { CambiarBroker_CTS, OBR_Broker_CTS } from '../Controllers/Broker/CTS_Broker';
 import { CambiarCuentas_CTS, OBR_Cuentas_CTS } from '../Controllers/Cuentas/CTS_Cuentas';
+import { CambiarBilleteras_CTS, OBR_Contabilidad_CTS } from '../Controllers/Contabilidad/CTS_Contabilidad';
+import { OBR_Inicio_CTS } from '../Controllers/Inicio/CTS_Inicio';
 import { exigirConector } from '../Middlewares/conector';
 import { exigirSesion } from '../Middlewares/sesion';
 
@@ -35,5 +37,8 @@ router.get('/api/cuentas', exigirSesion, OBR_Cuentas_CTS);
 router.post('/api/cuentas/cambios', exigirSesion, CambiarCuentas_CTS);
 router.get('/api/broker', exigirSesion, OBR_Broker_CTS);
 router.post('/api/broker/cambios', exigirSesion, CambiarBroker_CTS);
+router.get('/api/contabilidad', exigirSesion, OBR_Contabilidad_CTS);
+router.post('/api/contabilidad/cambios', exigirSesion, CambiarBilleteras_CTS);
+router.get('/api/inicio', exigirSesion, OBR_Inicio_CTS);
 
 export default router;

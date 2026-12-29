@@ -5,6 +5,7 @@ import { revisarCambiosDeCuenta, type CambioDeCuenta } from '../../Domain/Cuenta
 import { cierreDe } from '../../Domain/Cobertura/conciliar-a-mano';
 import { claves } from '../../Domain/Incidencias/claves';
 import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
+import { billeterasParaElegir } from '../Broker/SV_Broker';
 import { guardarCambios } from '../Decisiones/SV_Decisiones';
 import { titularDeHoy, type Titular } from '../Titular/SV_Titular';
 import { identidadDeCadaCuenta } from './SV_Cuentas';
@@ -46,7 +47,7 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
     const d = decision.get(claves.payout(p));
     const recibidoCentavos = d?.solucion === 'confirmar_payout' ? d.datos.recibidoCentavos ?? p.montoCentavos : null;
     if (recibidoCentavos !== null) anotar(p.cuenta, { at: p.at, tipo: 'payout', detalle: null, resultadoCentavos: -p.montoCentavos, arrastreCentavos: recibidoCentavos, saldoCentavos: null });
-    return { clave: claves.payout(p), cuenta: p.cuenta, identidad: identidadDe(p.cuenta), at: p.at, salioCentavos: p.montoCentavos, recibidoCentavos, diasGanadores: p.diasGanadores, cumpleRegla: p.cumpleRegla,
+    return { clave: claves.payout(p), cuenta: p.cuenta, identidad: identidadDe(p.cuenta), at: p.at, salioCentavos: p.montoCentavos, recibidoCentavos, llegoAt: recibidoCentavos === null ? null : d!.datos.at ?? p.at, billetera: d?.datos.billetera ?? null, diasGanadores: p.diasGanadores, cumpleRegla: p.cumpleRegla,
       estado: d?.solucion === 'confirmar_payout' ? 'registrado' as const : d?.solucion === 'no_es_payout' ? 'descartado' as const : 'pendiente' as const };
   }).sort((a, b) => b.at.localeCompare(a.at) || a.cuenta.localeCompare(b.cuenta));
 
@@ -56,11 +57,11 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
   const sinPrecio = new Set(realizado.cadenas.filter((c) => c.sinPrecio).map((c) => c.cuentas[0]));
   const precioDe = (v: VidaDeCuenta) => {
     const d = decision.get(claves.precio(v.cuenta));
-    return d?.solucion === 'cargar_precio' ? { centavos: d.datos.precioCentavos!, origen: d.datos.origenFondos! } : null;
+    return d?.solucion === 'cargar_precio' ? { centavos: d.datos.precioCentavos!, billetera: d.datos.billetera ?? null } : null;
   };
 
   return {
-    partidaAt: partida?.at ?? null, arrastreHeredadoCentavos: realizado.arrastrePendienteCentavos,
+    partidaAt: partida?.at ?? null, billeteras: billeterasParaElegir(titular), arrastreHeredadoCentavos: realizado.arrastrePendienteCentavos,
     cuentas: cuentas.map((v) => {
       const precio = precioDe(v);
       if (precio) anotar(v.cuenta, { at: v.primeraVezAt, tipo: 'compra', detalle: null, resultadoCentavos: null, arrastreCentavos: -precio.centavos, saldoCentavos: v.saldoInicialCentavos });
@@ -81,4 +82,4 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
 
 export const cambiarCuentas = (usuarioId: string, autorId: string, cambios: readonly CambioDeCuenta[], ahora = new Date()) =>
   guardarCambios(usuarioId, autorId, 'cambio_de_cuentas', cambios, (t, periodosCerrados) => revisarCambiosDeCuenta(cambios,
-    { cuentas: t.estado.cuentas, payouts: t.estado.payouts, compradas: cuentasCompradas(t), decisiones: t.decisiones, periodosCerrados }, ahora), ahora);
+    { cuentas: t.estado.cuentas, payouts: t.estado.payouts, compradas: cuentasCompradas(t), decisiones: t.decisiones, billeteras: t.contable.billeteras, periodosCerrados }, ahora), ahora);

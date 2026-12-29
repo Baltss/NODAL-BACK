@@ -94,8 +94,9 @@ export function calcularGananciaRealizada(datos: Readonly<{
   return { eventos: eventos.sort((a, b) => a.fecha.localeCompare(b.fecha)), cadenas, arrastrePendienteCentavos: pendiente };
 }
 
-/** Comisión de la mesa sobre la ganancia realizada del período (tramos vigentes de la app actual). */
-export function calcularComisionDeMesa(gananciaCentavos: number): { centavos: number; etiqueta: string } {
+/** Comisión de la mesa sobre la ganancia realizada del período: la acordada con el trader o, si no hay acuerdo, los tramos generales. */
+export function calcularComisionDeMesa(gananciaCentavos: number, acuerdoBps: number | null = null): { centavos: number; etiqueta: string } {
+  if (acuerdoBps !== null) return { centavos: Math.round(Math.max(gananciaCentavos, 0) * acuerdoBps / 10_000), etiqueta: `${acuerdoBps / 100}%` };
   if (gananciaCentavos <= 0) return { centavos: 0, etiqueta: 'Sin comisión' };
   if (gananciaCentavos < 1_000_000) return { centavos: Math.min(Math.round(gananciaCentavos * 0.5), 440_000), etiqueta: '50% · tope US$ 4.400' };
   if (gananciaCentavos < 1_500_000) return { centavos: Math.min(Math.round(gananciaCentavos * 0.4), 550_000), etiqueta: '40% · tope US$ 5.500' };

@@ -35,6 +35,9 @@ export type ResumenDelPeriodo = Readonly<{
 
 const TRADES = new Set<MovimientoDelLibro['tipo']>(['trade', 'sin_cobertura', 'conflicto', 'trade_no_informado']);
 
+/** Saldo del broker antes del primer movimiento que cuenta. */
+export const aperturaDelLibro = (libro: readonly MovimientoDelLibro[]) => libro[0] ? libro[0].saldoDespuesCentavos - libro[0].resultadoCentavos : 0;
+
 /**
  * Resumen de un período del titular. El saldo final es siempre el inicial más los
  * movimientos: si no cuadra con el broker real, la diferencia está en el libro, no acá.
@@ -44,13 +47,13 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   cuentas: readonly VidaDeCuenta[];
   payouts: readonly PayoutDecidido[];
   partida?: PuntoDePartida | null;
+  comisionBps?: number | null;
   realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
 }>): ResumenDelPeriodo {
   const { libro, cuentas, payouts, partida, realizado } = datos;
   const enPeriodo = libro.filter((m) => periodoDe(m.fecha) === periodo);
   const anteriores = libro.filter((m) => periodoDe(m.fecha) < periodo);
-  const saldoInicial = anteriores.at(-1)?.saldoDespuesCentavos
-    ?? (enPeriodo[0] ? enPeriodo[0].saldoDespuesCentavos - enPeriodo[0].resultadoCentavos : 0);
+  const saldoInicial = anteriores.at(-1)?.saldoDespuesCentavos ?? aperturaDelLibro(libro);
   const suma = <T,>(lista: readonly T[], valor: (x: T) => number) => lista.reduce((t, x) => t + valor(x), 0);
   const delLibro = (filtro: (m: MovimientoDelLibro) => boolean) => suma(enPeriodo.filter(filtro), (m) => m.resultadoCentavos);
   const delPeriodo = payouts.filter((p) => periodoDe(p.at) === periodo);
@@ -59,7 +62,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   const eventos = (realizado?.eventos ?? []).filter((e) => periodoDe(e.fecha) === periodo);
   const deTipo = (tipo: EventoRealizado['tipo']) => suma(eventos.filter((e) => e.tipo === tipo), (e) => -e.centavos);
   const ganancia = suma(eventos, (e) => e.centavos);
-  const comision = calcularComisionDeMesa(ganancia);
+  const comision = calcularComisionDeMesa(ganancia, datos.comisionBps);
   const pendiente = realizado?.arrastrePendienteCentavos ?? 0;
   return {
     periodo,

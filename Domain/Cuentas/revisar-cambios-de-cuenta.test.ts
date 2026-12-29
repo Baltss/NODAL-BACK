@@ -9,24 +9,33 @@ const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}): VidaDeCuenta => ({
 const FTMO = { codigoEmpresa: 'FTMO', producto: null, fase: 'Evaluation' as const, tamanoCentavos: 5_000_000 };
 const precio: Decision = { clave: 'precio:A', solucion: 'cargar_precio', datos: { precioCentavos: 1 }, motivo: 'x' };
 const datos = { cuentas: [vida('A'), vida('B', { estado: 'quemada', quemadaAt: '2026-12-15T12:00:00Z' }), vida('F', { programa: FTMO, faltaConfirmar: 'plan', pisoCentavos: null })],
-  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }], compradas: new Set(['A']), decisiones: [] as Decision[], periodosCerrados: new Set<string>() };
+  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000, diasGanadores: 5, cumpleRegla: true }], compradas: new Set(['A']), decisiones: [] as Decision[], billeteras: [{ id: 'MM', nombre: 'Metamask', activa: true }, { id: 'V', nombre: 'Vieja', activa: false }], periodosCerrados: new Set<string>() };
 const revisar = (cambios: CambioDeCuenta[], v: Partial<typeof datos> = {}) => revisarCambiosDeCuenta(cambios, { ...datos, ...v }, new Date('2026-12-28T15:00:00Z'));
 const error = (c: CambioDeCuenta, v: Partial<typeof datos> = {}) => revisar([c], v).errores[0] ?? null;
+const LLEGO = { billetera: 'MM', dia: '2026-12-20' };
 const PAYOUT = 'payout:A@2026-12-18T12:00:00Z';
 
 describe('revisarCambiosDeCuenta', () => {
   it('carga y corrige un precio, solo en cuentas compradas', () => {
-    expect(revisar([{ tipo: 'precio', cuenta: 'A', centavos: 13_415, origen: 'aporte_trader' }], { decisiones: [precio] }))
-      .toMatchObject({ errores: [], anular: ['precio:A'], decisiones: [{ clave: 'precio:A', solucion: 'cargar_precio', datos: { precioCentavos: 13_415, origenFondos: 'aporte_trader' } }] });
-    expect(error({ tipo: 'precio', cuenta: 'B', centavos: 1, origen: 'aporte_trader' })).toMatch(/no lleva precio/);
-    expect(error({ tipo: 'precio', cuenta: 'A', centavos: -1, origen: 'aporte_trader' })).toMatch(/negativo/);
-    expect(error({ tipo: 'precio', cuenta: 'Z', centavos: 1, origen: 'aporte_trader' })).toMatch(/no es una de tus cuentas/);
+    expect(revisar([{ tipo: 'precio', cuenta: 'A', centavos: 13_415, billetera: 'personal' }], { decisiones: [precio] }))
+      .toMatchObject({ errores: [], anular: ['precio:A'], decisiones: [{ clave: 'precio:A', solucion: 'cargar_precio', datos: { precioCentavos: 13_415, billetera: 'personal' } }] });
+    expect(error({ tipo: 'precio', cuenta: 'B', centavos: 1, billetera: 'personal' })).toMatch(/no lleva precio/);
+    expect(error({ tipo: 'precio', cuenta: 'A', centavos: -1, billetera: 'personal' })).toMatch(/negativo/);
+    expect(error({ tipo: 'precio', cuenta: 'Z', centavos: 1, billetera: 'personal' })).toMatch(/no es una de tus cuentas/);
   });
   it('lo recibido de un payout no puede superar lo que salió de la cuenta', () => {
-    expect(revisar([{ tipo: 'payout', clave: PAYOUT, recibidoCentavos: 178_842 }]).decisiones[0]).toMatchObject({ solucion: 'confirmar_payout', datos: { recibidoCentavos: 178_842 } });
-    expect(error({ tipo: 'payout', clave: PAYOUT, recibidoCentavos: 200_001 })).toMatch(/no puede superar/);
-    expect(error({ tipo: 'payout', clave: PAYOUT, recibidoCentavos: 0 })).toMatch(/mayor a cero/);
-    expect(error({ tipo: 'payout', clave: 'payout:X@y', recibidoCentavos: 1 })).toMatch(/ya no existe/);
+    expect(revisar([{ tipo: 'payout', clave: PAYOUT, recibidoCentavos: 178_842, ...LLEGO }]).decisiones[0]).toMatchObject({ solucion: 'confirmar_payout', datos: { recibidoCentavos: 178_842 } });
+    expect(error({ tipo: 'payout', clave: PAYOUT, recibidoCentavos: 200_001, ...LLEGO })).toMatch(/no puede superar/);
+    expect(error({ tipo: 'payout', clave: PAYOUT, recibidoCentavos: 0, ...LLEGO })).toMatch(/mayor a cero/);
+    expect(error({ tipo: 'payout', clave: 'payout:X@y', recibidoCentavos: 1, ...LLEGO })).toMatch(/ya no existe/);
+  });
+  it('un payout llega entre que salió de la cuenta y hoy, a una billetera propia o al bolsillo', () => {
+    const payout = { tipo: 'payout' as const, clave: PAYOUT, recibidoCentavos: 1, ...LLEGO };
+    expect(revisar([payout]).decisiones[0].datos).toEqual({ recibidoCentavos: 1, billetera: 'MM', at: '2026-12-20T15:00:00.000Z' });
+    expect(revisar([{ ...payout, billetera: null, dia: '2026-12-28' }]).decisiones[0].datos).toEqual({ recibidoCentavos: 1, at: '2026-12-28T15:00:00.000Z' });
+    for (const dia of ['2026-12-17', '2026-12-29', '2026-02-30', 'ayer']) expect(error({ ...payout, dia })).toMatch(/entre el 18\/12\/2026 y hoy/);
+    for (const billetera of ['V', 'otra']) expect(error({ ...payout, billetera })).toMatch(/ya no existe/);
+    expect(error({ tipo: 'precio', cuenta: 'A', centavos: 1, billetera: 'V' })).toMatch(/ya no existe/);
   });
   it('el piso tiene que ser posible para el plan y estar debajo del saldo', () => {
     expect(revisar([{ tipo: 'piso', cuenta: 'A', centavos: 4_950_300 }]).decisiones[0]).toMatchObject({ solucion: 'confirmar_piso', datos: { pisoCentavos: 4_950_300, at: '2026-12-28T15:00:00.000Z' } });
@@ -48,7 +57,7 @@ describe('revisarCambiosDeCuenta', () => {
   });
   it('no toca un mes cerrado ni acepta dos cambios para lo mismo', () => {
     const cerrado = { periodosCerrados: new Set(['2026-12']) };
-    for (const c of [{ tipo: 'precio', cuenta: 'A', centavos: 1, origen: 'aporte_trader' }, { tipo: 'payout', clave: PAYOUT, recibidoCentavos: 1 }, { tipo: 'quemada', cuenta: 'A' }] as CambioDeCuenta[])
+    for (const c of [{ tipo: 'precio', cuenta: 'A', centavos: 1, billetera: 'personal' }, { tipo: 'payout', clave: PAYOUT, recibidoCentavos: 1, ...LLEGO }, { tipo: 'quemada', cuenta: 'A' }] as CambioDeCuenta[])
       expect(error(c, cerrado)).toMatch(/2026-12 ya está cerrado/);
     expect(revisar([{ tipo: 'quemada', cuenta: 'A' }, { tipo: 'quemada', cuenta: 'A' }]).errores).toEqual(['Hay dos cambios para lo mismo.']);
   });

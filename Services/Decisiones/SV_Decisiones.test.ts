@@ -41,7 +41,7 @@ describe.skipIf(!url)('punto de partida, precios y cierre', () => {
   it('el modal de precios registra todo o nada', async () => {
     const ahora = new Date('2026-12-06T00:00:00Z');
     const precio = (n: string, precioCentavos: number) => ({ clave: `precio:LFE0509810921${n}`, solucion: 'cargar_precio' as const,
-      datos: { precioCentavos, origenFondos: 'aporte_trader' as const }, motivo: 'Precio de compra' });
+      datos: { precioCentavos, billetera: 'personal' }, motivo: 'Precio de compra' });
     await expect(registrarDecisiones(db(), U, U, [precio('0002', 13_415), precio('0003', -1)], ahora)).rejects.toMatchObject({ code: 'DECISION_INVALIDA' });
     expect((await db().query('select count(*)::int n from decisiones')).rows[0].n).toBe(1);
     await registrarDecisiones(db(), U, U, [precio('0002', 13_415), precio('0003', 13_415)], ahora);

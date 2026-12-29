@@ -19,18 +19,19 @@ type Regla = Readonly<{
   perdidaDiaria?: number;
   /** El piso no sigue a los cierres: salta al tope cuando un cierre llega a saldo inicial + esto. */
   saltaEn?: number;
+  /** Con el primer payout el piso pasa al tope, aunque el saldo no haya llegado. */
+  seFijaConPayout?: true;
 }>;
 
 /** En dólares, por firma, plan y tamaño (en miles). Un plan que no está acá no tiene regla: se le pide el piso al trader. */
 const REGLAS: Readonly<Record<string, Regla>> = {
   'LUCID Flex 25': { drawdown: 1_000, objetivo: 1_250, tope: 100 },
   'LUCID Flex 50': { drawdown: 2_000, objetivo: 3_000, tope: 100 },
-  // Tradeify: en evaluación el piso no se fija. shortcut: en funded también se fija al pedir el primer payout y
-  // acá solo por saldo; sumarlo si aparece un caso.
+  // Tradeify: en evaluación el piso no se fija.
   'TRADEFY Select 25': { drawdown: 1_000, objetivo: 1_500, tope: null },
   'TRADEFY Select 50': { drawdown: 2_000, objetivo: 3_000, tope: null },
-  'TRADEFY Select Flex 25': { drawdown: 1_000, objetivo: 1_500, tope: 100 },
-  'TRADEFY Select Flex 50': { drawdown: 2_000, objetivo: 3_000, tope: 100 },
+  'TRADEFY Select Flex 25': { drawdown: 1_000, objetivo: 1_500, tope: 100, seFijaConPayout: true },
+  'TRADEFY Select Flex 50': { drawdown: 2_000, objetivo: 3_000, tope: 100, seFijaConPayout: true },
   // FTMO: valores vigentes desde el 05/11/2026.
   'FTMO Growth 50': { drawdown: 2_000, objetivo: 3_000, tope: 0 },
   'FTMO Growth 100': { drawdown: 3_000, objetivo: 6_000, tope: 0 },
@@ -61,6 +62,7 @@ export function reglaDePiso(cuenta: DatosDePiso) {
     drawdownCentavos: drawdown,
     objetivoCentavos: inicial + regla.objetivo * 100,
     pisoMaximoCentavos: maximo,
+    seFijaConPayout: regla.seFijaConPayout ?? false,
     /** Piso de un día, con el mejor cierre de los días anteriores y el saldo con el que empieza. */
     pisoDelDia: (mejorCierre: number, saldoAlEmpezar: number) =>
       Math.max(segunCierres(mejorCierre), regla.perdidaDiaria ? saldoAlEmpezar - regla.perdidaDiaria * 100 : -Infinity),

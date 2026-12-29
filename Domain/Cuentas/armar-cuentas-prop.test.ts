@@ -122,6 +122,17 @@ describe('armarCuentasProp: tamaño, plan y piso confirmado', () => {
     expect(armar(FUNDED, [trade(C, '2026-12-02', 50_000, 51_500, 49_900), trade(C, '2026-12-03', 51_500, 49_400, 49_300)], 50_000).estado).toBe('quemada');
   });
 
+  it('Tradeify Funded: con el primer payout el piso pasa a 50.100, aunque el saldo no haya llegado; en Lucid no', () => {
+    const TRADEIFY: ProgramaDeCuenta = { codigoEmpresa: 'TRADEFY', producto: 'Select Flex', fase: 'Funded', tamanoCentavos: 5_000_000 };
+    const trades = [trade(C, '2026-12-02', 50_000, 51_500, 49_900), trade(C, '2026-12-04', 50_500, 50_050, 50_000)];
+    const cobro = { primerPayoutAt: '2026-12-02T15:10:00Z' };
+    expect(armar(TRADEIFY, trades, 50_000).estado).toBe('viva');
+    expect(armar(TRADEIFY, trades, 50_000, cobro)).toMatchObject({ estado: 'quemada', pisoCentavos: 5_010_000 });
+    expect(armar({ ...TRADEIFY, codigoEmpresa: 'LUCID', producto: 'Flex' }, trades, 50_000, cobro).estado).toBe('viva');
+    // El mismo día del último trade todavía rige el piso de antes.
+    expect(armar(TRADEIFY, trades.slice(0, 1), 50_000, { primerPayoutAt: '2026-12-02T15:10:00Z' }).quemadaAt).toBeNull();
+  });
+
   it('el trader la puede marcar como quemada', () => {
     expect(armar(LUCID_EVAL, [trade(C, '2026-12-02', 50_000, 49_000, 48_900)], 50_000, { quemada: true })).toMatchObject({ estado: 'quemada', quemadaAt: '2026-12-02T15:10:00Z' });
   });

@@ -17,6 +17,8 @@ export type Confirmado = Readonly<{
   /** Piso que mostraba la firma en ese momento; desde ahí lo sigue la app. */
   piso?: Readonly<{ at: string; centavos: number }>;
   quemada?: boolean;
+  /** Cierre del último trade antes de su primer payout. */
+  primerPayoutAt?: string;
 }>;
 
 export type VidaDeCuenta = Readonly<{
@@ -98,6 +100,7 @@ function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trad
       mejorCierre = Math.max(mejorCierre, confirmado.piso.centavos + regla.drawdownCentavos);
       confirmadoAplicado = true;
     }
+    if (regla?.seFijaConPayout && confirmado.primerPayoutAt && diaDeTrading(confirmado.primerPayoutAt) < dia) mejorCierre = Math.max(mejorCierre, regla.pisoMaximoCentavos + regla.drawdownCentavos);
   };
   /** Sin regla, vale el piso que confirmó el trader, quieto. */
   const piso = () => regla ? regla.pisoDelDia(mejorCierre, saldoAlEmpezar)

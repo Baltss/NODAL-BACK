@@ -30,6 +30,11 @@ export async function borrarSesion(cliente: Cliente, tokenHash: string) {
   await cliente.query('delete from sesiones where token_hash = $1', [tokenHash]);
 }
 
+/** Comisión acordada, en centésimos de punto; null: sin acuerdo. */
+export async function comisionDeUsuario(cliente: Cliente, usuarioId: string): Promise<number | null> {
+  return (await cliente.query<{ comision_bps: number | null }>('select comision_bps from usuarios where id = $1', [usuarioId])).rows[0]?.comision_bps ?? null;
+}
+
 export async function usuariosActivos(cliente: Cliente) {
   return (await cliente.query<Usuario>(`select id, nombre, email, rol from usuarios where estado = 'activo' order by email`)).rows;
 }

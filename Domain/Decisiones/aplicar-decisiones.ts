@@ -27,17 +27,20 @@ export type Decision = Readonly<{
     tipo?: 'broker' | 'prop';
     /** cargar_precio */
     precioCentavos?: number;
-    origenFondos?: 'aporte_trader' | 'saldo_generado';
     /** confirmar_payout: lo que llegó, ya descontado el porcentaje de la firma y las comisiones. */
     recibidoCentavos?: number;
     /** confirmar_movimiento: cuánto entró (o salió, en negativo) y cuánto fue de trades que Ninja no informó. */
     dineroCentavos?: number;
     tradesCentavos?: number;
+    /** De dónde salió la plata o a dónde fue: una billetera o el bolsillo del trader ("personal"). Si falta, queda por asignar. */
+    billetera?: string;
+    /** confirmar_movimiento: lo que costó el envío entre la billetera y el broker. */
+    comisionCentavos?: number;
     /** confirmar_plan (FTMO) */
     plan?: 'Growth' | 'Pro';
     /** confirmar_piso: el que muestra la firma; `at` lo pone el servidor. */
     pisoCentavos?: number;
-    /** confirmar_punto_de_partida y confirmar_piso: el momento lo pone el servidor, no el cliente. */
+    /** confirmar_punto_de_partida y confirmar_piso: el momento lo pone el servidor, no el cliente. confirmar_payout: cuándo llegó la plata. */
     at?: string;
     arrastreHeredadoCentavos?: number;
   }>;
@@ -74,7 +77,6 @@ export function validarDecision(incidencias: readonly Incidencia[], decision: De
   if (decision.solucion === 'confirmar_tipo_de_cuenta' && !decision.datos.tipo) return 'Indicá si la cuenta es broker o prop.';
   const centavos = (v: number | undefined) => Number.isSafeInteger(v) && v! >= 0;
   if (decision.solucion === 'cargar_precio' && !centavos(decision.datos.precioCentavos)) return 'El precio tiene que ser un importe en centavos, 0 o más.';
-  if (decision.solucion === 'cargar_precio' && !['aporte_trader', 'saldo_generado'].includes(decision.datos.origenFondos ?? '')) return 'Indicá el origen de los fondos.';
   if (decision.solucion === 'confirmar_punto_de_partida' && !centavos(decision.datos.arrastreHeredadoCentavos)) return 'El arrastre heredado tiene que ser un importe en centavos, 0 o más.';
   if (decision.solucion === 'confirmar_punto_de_partida' && !decision.datos.at) return 'Falta el momento del punto de partida.';
   return null;
@@ -95,14 +97,15 @@ export function tiposConfirmados(decisiones: readonly Decision[]): ReadonlyMap<s
     .map((d) => [d.clave.replace(/^numerica:/, ''), d.datos.tipo!]));
 }
 
-/** Lo que el trader confirmó de cada cuenta: su plan, su piso o que se quemó. */
+/** Lo que el trader confirmó de cada cuenta: su plan, su piso, que se quemó o que cobró un payout. */
 export function confirmadoDeCadaCuenta(decisiones: readonly Decision[]): ReadonlyMap<string, Confirmado> {
   const por = new Map<string, Confirmado>();
   for (const { solucion, clave, datos } of decisiones) {
     const v: Confirmado | null = solucion === 'confirmar_plan' ? { plan: datos.plan } : solucion === 'confirmar_piso' ? { piso: { at: datos.at!, centavos: datos.pisoCentavos! } }
-      : solucion === 'marcar_quemada' ? { quemada: true } : null;
-    const cuenta = clave.slice(clave.indexOf(':') + 1);
-    if (v) por.set(cuenta, { ...por.get(cuenta), ...v });
+      : solucion === 'marcar_quemada' ? { quemada: true } : solucion === 'confirmar_payout' ? { primerPayoutAt: clave.slice(clave.indexOf('@') + 1) } : null;
+    const cuenta = clave.slice(clave.indexOf(':') + 1).split('@')[0];
+    const previo = por.get(cuenta);
+    if (v) por.set(cuenta, { ...previo, ...v, ...(previo?.primerPayoutAt && v.primerPayoutAt && previo.primerPayoutAt < v.primerPayoutAt ? { primerPayoutAt: previo.primerPayoutAt } : {}) });
   }
   return por;
 }

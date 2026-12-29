@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import type { Instalacion } from '../../Domain/Conectores/estado-de-conectores';
 
 type Cliente = pg.Pool | pg.PoolClient;
 
@@ -83,6 +84,14 @@ export async function guardarEventoTelemetria(cliente: Cliente, e: {
     `select payload = $3::jsonb igual from ninja_eventos where conector_id = $1 and event_id = $2`, [e.conectorId, e.eventId, payload]);
   // Sin fila con ese id: es la misma ejecución que ya mandó otra PC (un solo hecho).
   return !rows[0] || rows[0].igual ? 'repetido' : 'distinto';
+}
+
+/** Todas las instalaciones vigentes de un usuario, con su identidad y su última señal. */
+export async function instalacionesDeUsuario(cliente: Cliente, usuarioId: string): Promise<Instalacion[]> {
+  const { rows } = await cliente.query<{ id: string; version: string | null; ultima_senal_at: Date | null; creado_at: Date; identidad: Instalacion['identidad'] }>(
+    `select c.id, c.version, c.ultima_senal_at, c.creado_at, case when i.id is not null then json_build_object('id', i.id, 'nombre', i.nombre, 'color', i.color) end identidad
+       from conectores c left join identidades i on i.id = c.identidad_id where c.usuario_id = $1 and c.revocado_at is null`, [usuarioId]);
+  return rows.map((r) => ({ id: r.id, identidad: r.identidad, version: r.version, ultimaSenalAt: r.ultima_senal_at?.toISOString() ?? null, creadoAt: r.creado_at.toISOString() }));
 }
 
 /** PCs de un usuario y la identidad de cada una (vacía si es la personal). */

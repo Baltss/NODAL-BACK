@@ -1,14 +1,16 @@
 import type { Decision } from '../Decisiones/aplicar-decisiones';
 import { claves } from '../Incidencias/claves';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
-import { periodoDe } from '../Periodos/periodo';
+import { errorDeBilletera, type Billetera } from '../Billeteras/armar-billeteras';
+import { diaDe, instanteDelDia, periodoDe } from '../Periodos/periodo';
 import type { VidaDeCuenta } from './armar-cuentas-prop';
 import { reglaDePiso } from './reglas-de-piso';
 
 /** Lo que el trader carga o corrige desde Cuentas prop. */
 export type CambioDeCuenta =
-  | Readonly<{ tipo: 'precio'; cuenta: string; centavos: number; origen: 'aporte_trader' | 'saldo_generado' }>
-  | Readonly<{ tipo: 'payout'; clave: string; recibidoCentavos: number }>
+  | Readonly<{ tipo: 'precio'; cuenta: string; centavos: number; /** null: se asigna después. */ billetera: string | null }>
+  /** `dia`: cuándo llegó la plata, AAAA-MM-DD. */
+  | Readonly<{ tipo: 'payout'; clave: string; recibidoCentavos: number; billetera: string | null; dia: string }>
   | Readonly<{ tipo: 'no_es_payout'; clave: string }>
   | Readonly<{ tipo: 'plan'; cuenta: string; plan: 'Growth' | 'Pro' }>
   | Readonly<{ tipo: 'piso'; cuenta: string; centavos: number }>
@@ -17,6 +19,7 @@ export type CambioDeCuenta =
   | Readonly<{ tipo: 'deshacer'; clave: string }>;
 
 const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada']);
+const enPantalla = (dia: string) => dia.split('-').reverse().join('/');
 const plata = (centavos: number) => `US$ ${(centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
 
 /**
@@ -30,6 +33,7 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
   /** Compradas después del punto de partida: las que llevan precio. */
   compradas: ReadonlySet<string>;
   decisiones: readonly Decision[];
+  billeteras: readonly Billetera[];
   periodosCerrados: ReadonlySet<string>;
 }>, ahora: Date): { errores: string[]; decisiones: Decision[]; anular: string[] } {
   const errores: string[] = [];
@@ -56,13 +60,18 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
       clave = claves.precio(c.cuenta);
       if (!datos.compradas.has(c.cuenta)) error = `${c.cuenta} no lleva precio: viene de otra cuenta o ya estaba en tu punto de partida.`;
       else if (c.centavos < 0) error = `El precio de ${c.cuenta} no puede ser negativo.`;
-      nueva = { solucion: 'cargar_precio', datos: { precioCentavos: c.centavos, origenFondos: c.origen }, motivo: 'Precio cargado en Cuentas prop' };
+      else error = errorDeBilletera(c.billetera ?? undefined, datos.billeteras);
+      nueva = { solucion: 'cargar_precio', datos: { precioCentavos: c.centavos, ...(c.billetera && { billetera: c.billetera }) }, motivo: 'Precio cargado en Cuentas prop' };
     } else if (c.tipo === 'payout' || c.tipo === 'no_es_payout') {
       clave = c.clave;
+      const llegoAt = c.tipo === 'payout' ? instanteDelDia(c.dia, ahora) : null;
       if (!payout) error = 'Ese payout ya no existe. Actualizá la página.';
       else if (c.tipo === 'no_es_payout') nueva = { solucion: 'no_es_payout', datos: {}, motivo: 'Descartado en Cuentas prop' };
       else if (c.recibidoCentavos <= 0 || c.recibidoCentavos > payout.montoCentavos) error = `De ${payout.cuenta} salieron ${plata(payout.montoCentavos)}: lo recibido tiene que ser mayor a cero y no puede superar eso.`;
-      else nueva = { solucion: 'confirmar_payout', datos: { recibidoCentavos: c.recibidoCentavos }, motivo: 'Payout registrado en Cuentas prop' };
+      else if (!llegoAt || c.dia < diaDe(payout.desde)) error = `El payout de ${payout.cuenta} tiene que haber llegado entre el ${enPantalla(diaDe(payout.desde))} y hoy.`;
+      else if (datos.periodosCerrados.has(periodoDe(llegoAt))) error = `El período ${periodoDe(llegoAt)} ya está cerrado: no se modifica.`;
+      else error = errorDeBilletera(c.billetera ?? undefined, datos.billeteras);
+      if (c.tipo === 'payout') nueva = { solucion: 'confirmar_payout', datos: { recibidoCentavos: c.recibidoCentavos, at: llegoAt ?? undefined, ...(c.billetera && { billetera: c.billetera }) }, motivo: 'Payout registrado en Cuentas prop' };
     } else if (c.tipo === 'plan') {
       clave = claves.plan(c.cuenta);
       if (cuenta!.programa.codigoEmpresa !== 'FTMO') error = `${c.cuenta} no es de FTMO: su plan sale del nombre.`;
