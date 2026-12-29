@@ -54,10 +54,10 @@ const REGLAS_CUENTAS_PROP: readonly ReglaCuentaProp[] = [
 /** "LUCID" → "Lucid". */
 export const nombreDeEmpresa = (codigo: string) => REGLAS_CUENTAS_PROP.find((r) => r.codigoEmpresa === codigo)?.empresa ?? codigo;
 
+const DIA_ARGENTINO = new Intl.DateTimeFormat("en-CA", { day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires", year: "numeric" });
+
 function fechaEnBuenosAires(fechaIso: string) {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    day: "2-digit", month: "2-digit", timeZone: "America/Argentina/Buenos_Aires", year: "numeric",
-  }).formatToParts(new Date(fechaIso));
+  const parts = DIA_ARGENTINO.formatToParts(new Date(fechaIso));
   const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value ?? "";
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
