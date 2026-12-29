@@ -6,11 +6,15 @@ import { db } from '../DataBase/db';
 import { usuariosActivos } from '../Models/Usuarios/MD_TB_Usuarios';
 import { brokerDelTitular } from '../Services/Broker/SV_Broker';
 import { cuentasPropDelTitular } from '../Services/Cuentas/SV_CuentasProp';
+import { prepararMemoria } from '../Services/Titular/SV_DatosDeNinja';
 import { leerPeriodo, operacionesDelTitular } from '../Services/Operaciones/SV_Operaciones';
 
 const { values } = parseArgs({ options: { ahora: { type: 'string' }, periodo: { type: 'string' } } });
 const ahora = values.ahora ? new Date(values.ahora) : new Date();
 const periodo = leerPeriodo(values.periodo, ahora);
+const arranque = performance.now();
+await prepararMemoria();
+console.log(`MEDIDA preparar la memoria ${Math.round(performance.now() - arranque)} ms`);
 for (const u of await usuariosActivos(db())) for (let vuelta = 1; vuelta <= 3; vuelta += 1) {
   for (const [nombre, pagina] of Object.entries({
     operaciones: () => operacionesDelTitular(db(), u.id, periodo, ahora),

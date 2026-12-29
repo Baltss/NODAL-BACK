@@ -89,7 +89,10 @@ export async function datosDeNinja(pool: pg.Pool, usuarioId: string, ahora = new
   return datos;
 }
 
-/** Al arrancar, deja leído lo de cada usuario: el primero en entrar no espera. */
+/** Al arrancar, deja leído lo de cada usuario, así el primero en entrar no espera. La segunda pasada da por firme lo leído. */
 export async function prepararMemoria() {
-  for (const { id } of await usuariosActivos(db())) await datosDeNinja(db(), id);
+  for (const espera of [0, FIRME_MS]) {
+    await new Promise((listo) => setTimeout(listo, espera));
+    for (const { id } of await usuariosActivos(db())) await datosDeNinja(db(), id);
+  }
 }
