@@ -1,13 +1,12 @@
 import type pg from 'pg';
 import { cierreDe } from '../../Domain/Cobertura/conciliar-a-mano';
-import { lecturasPlanas } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
 import { revisarCambiosDeBroker, type CambioDeBroker } from '../../Domain/Dinero/revisar-cambios-de-broker';
 import { claves } from '../../Domain/Incidencias/claves';
 import { periodoDe } from '../../Domain/Periodos/periodo';
 import { periodosCerrados } from '../../Models/Cierres/MD_TB_Cierres';
 import { rolDeCuenta } from '../Coberturas/SV_Coberturas';
 import { guardarCambios } from '../Decisiones/SV_Decisiones';
-import { cargarTitular, type Titular } from '../Titular/SV_Titular';
+import { titularDeHoy, type Titular } from '../Titular/SV_Titular';
 
 const centavos = (valor: number) => Math.round(valor * 100);
 
@@ -22,13 +21,13 @@ function cuentasNumericas({ estado, vistas }: Titular): Map<string, Set<string>>
 
 /** Todo lo que muestra la página Broker en un mes: saldo de cada cuenta, la evolución y lo que falta registrar. */
 export async function brokerDelTitular(pool: pg.Pool, usuarioId: string, periodo: string, ahora = new Date()) {
-  const [titular, cerrados] = await Promise.all([cargarTitular(pool, usuarioId, ahora), periodosCerrados(pool, usuarioId)]);
-  const { decisiones, filas, vistas, estado } = titular;
+  const [titular, cerrados] = await Promise.all([titularDeHoy(pool, usuarioId, ahora), periodosCerrados(pool, usuarioId)]);
+  const { decisiones, cuentas: datos, vistas, estado } = titular;
   const confirmadas = new Map(decisiones.filter((d) => d.solucion === 'confirmar_tipo_de_cuenta').map((d) => [d.clave, d.datos.tipo!]));
 
   // El saldo real es lo último que se vio, en una lectura con el broker plano o en el inventario.
   const cuentas = [...cuentasNumericas(titular).keys()].filter((c) => confirmadas.get(claves.numerica(c)) !== 'prop').map((cuenta) => {
-    const lecturas = [...lecturasPlanas(filas.filter((f) => f.account_name === cuenta)).map((l) => ({ at: l.at, saldo: l.cash! })),
+    const lecturas = [...(datos.get(cuenta)?.lecturas ?? []).map((l) => ({ at: l.at, saldo: l.cash })),
       ...vistas.filter((v) => v.cuenta === cuenta && v.saldo !== null).map((v) => ({ at: v.at, saldo: v.saldo! }))].sort((a, b) => a.at.localeCompare(b.at));
     const ultima = lecturas.at(-1);
     return { cuenta, saldoCentavos: ultima ? centavos(ultima.saldo) : null, at: ultima?.at ?? null, confirmada: confirmadas.has(claves.numerica(cuenta)),

@@ -29,3 +29,7 @@ export async function usuarioDeSesion(cliente: Cliente, tokenHash: string): Prom
 export async function borrarSesion(cliente: Cliente, tokenHash: string) {
   await cliente.query('delete from sesiones where token_hash = $1', [tokenHash]);
 }
+
+export async function usuariosActivos(cliente: Cliente) {
+  return (await cliente.query<Usuario>(`select id, nombre, email, rol from usuarios where estado = 'activo' order by email`)).rows;
+}

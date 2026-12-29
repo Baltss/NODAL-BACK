@@ -6,25 +6,20 @@ import { puntoDePartida } from '../../Domain/Decisiones/aplicar-decisiones';
 import { claves, idDeTrade } from '../../Domain/Incidencias/claves';
 import { repartirExacto } from '../../Domain/Libro/repartir-resultado';
 import { periodoDe } from '../../Domain/Periodos/periodo';
-import { transaccion } from '../../DataBase/db';
+import { db, transaccion } from '../../DataBase/db';
 import { ErrorApp } from '../../Middlewares/errores';
 import { periodosCerrados } from '../../Models/Cierres/MD_TB_Cierres';
 import { anularDecisiones, decisionesVigentes, insertarDecision } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
-import { eventosDeUsuario } from '../../Models/Ninja/MD_TB_NinjaEventos';
-import { vistasDeCuentas } from '../../Models/Ninja/MD_TB_NinjaInventarios';
-import { TODA_LA_HISTORIA } from '../Titular/SV_Titular';
+import { datosDeNinja, type DatosDeNinja } from '../Titular/SV_DatosDeNinja';
 import { clasificarTrades } from '../Coberturas/SV_Coberturas';
 import { armarCuentasDelTitular, identidadDeCadaCuenta } from '../Cuentas/SV_Cuentas';
 
 const centavos = (valor: number | null) => valor === null ? null : Math.round(valor * 100);
 
-async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, ahora: Date) {
-  // En fila y no en paralelo: dentro de la transacción hay una sola conexión.
+async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, { cuentas: datos, vistas }: DatosDeNinja, ahora: Date) {
   const decisiones = await decisionesVigentes(cliente, usuarioId);
-  const filas = await eventosDeUsuario(cliente, usuarioId, TODA_LA_HISTORIA);
-  const vistas = await vistasDeCuentas(cliente, usuarioId, TODA_LA_HISTORIA);
-  const trades = clasificarTrades(filas, ahora, decisiones);
+  const trades = clasificarTrades(datos, decisiones);
   const cuentas = (c: Conciliacion) => armarCuentasDelTitular(c.trades.filter((t) => !c.eliminados.has(t)), vistas, decisiones, ahora)
     .map((v) => ({ ...v, cerradaAt: v.quemadaAt ?? (v.estado === 'viva' ? null : v.ultimaVezAt) }));
   return { decisiones, trades, vistas, cuentas };
@@ -33,7 +28,7 @@ async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, ahora
 /** Todo lo que muestra la página de Operaciones en un mes: conciliaciones, historial de trades y cuentas para elegir. */
 export async function operacionesDelTitular(pool: pg.Pool, usuarioId: string, periodo: string, ahora = new Date()) {
   const [{ decisiones, trades, vistas, cuentas }, identidades, cerrados] = await Promise.all([
-    cargar(pool, usuarioId, ahora), identidadDeCadaPC(pool, usuarioId), periodosCerrados(pool, usuarioId)]);
+    datosDeNinja(pool, usuarioId, ahora).then((datos) => cargar(pool, usuarioId, datos, ahora)), identidadDeCadaPC(pool, usuarioId), periodosCerrados(pool, usuarioId)]);
   const c = conciliar(trades, decisiones);
   const partidaAt = puntoDePartida(decisiones)?.at ?? null;
   // Antes del punto de partida la app no contabiliza nada; si todavía no lo hizo, se muestra todo.
@@ -96,9 +91,10 @@ export type PedidoDeCambio = Readonly<{ cambio: Cambio; motivo: string; /** Cód
  * Siempre se recalcula contra lo vigente, con el titular bloqueado: dos cambios a la vez no se pisan.
  */
 export async function cambiarOperaciones(usuarioId: string, autorId: string, { cambio, motivo, confirmados, aplicar }: PedidoDeCambio, ahora = new Date()) {
+  const datos = await datosDeNinja(db(), usuarioId, ahora);
   return transaccion(async (cliente) => {
     if (aplicar) await cliente.query('select 1 from usuarios where id = $1 for no key update', [usuarioId]);
-    const { decisiones, trades, cuentas } = await cargar(cliente, usuarioId, ahora);
+    const { decisiones, trades, cuentas } = await cargar(cliente, usuarioId, datos, ahora);
     const r = revisarCambio({ trades, decisiones, cambio, motivo, periodosCerrados: await periodosCerrados(cliente, usuarioId),
       cuentasCon: (c) => new Map(cuentas(c).map((v) => [v.cuenta, { estado: v.estado, desde: v.primeraVezAt, hasta: v.cerradaAt }])) }, ahora);
     const listo = !r.bloqueos.length && r.avisos.every((a) => confirmados.includes(a.codigo));

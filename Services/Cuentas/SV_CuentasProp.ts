@@ -6,7 +6,7 @@ import { cierreDe } from '../../Domain/Cobertura/conciliar-a-mano';
 import { claves } from '../../Domain/Incidencias/claves';
 import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
 import { guardarCambios } from '../Decisiones/SV_Decisiones';
-import { cargarTitular, type Titular } from '../Titular/SV_Titular';
+import { titularDeHoy, type Titular } from '../Titular/SV_Titular';
 import { identidadDeCadaCuenta } from './SV_Cuentas';
 
 const centavos = (valor: number | null) => valor === null ? null : Math.round(valor * 100);
@@ -24,7 +24,7 @@ type Movimiento = {
 
 /** Todo lo que muestra la página Cuentas prop: cada cuenta con su piso, su arrastre y su historia, y los payouts. */
 export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ahora = new Date()) {
-  const [titular, identidades] = await Promise.all([cargarTitular(pool, usuarioId, ahora), identidadDeCadaPC(pool, usuarioId)]);
+  const [titular, identidades] = await Promise.all([titularDeHoy(pool, usuarioId, ahora), identidadDeCadaPC(pool, usuarioId)]);
   const { decisiones, vistas, estado } = titular;
   const compradas = cuentasCompradas(titular);
   const { cuentas, realizado, partida } = estado;

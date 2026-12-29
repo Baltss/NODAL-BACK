@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { db } from '../DataBase/db';
 import { eventosDeUsuario } from '../Models/Ninja/MD_TB_NinjaEventos';
-import { armarTrades } from '../Services/Trades/SV_Trades';
+import { armarTrades, leerCuentas } from '../Services/Trades/SV_Trades';
 import { armarCoberturas } from '../Services/Coberturas/SV_Coberturas';
 import { estadoDelTitular } from '../Services/Titular/SV_Titular';
 
@@ -25,7 +25,7 @@ try {
   const huella = createHash('sha256').update(JSON.stringify(trades.map((t) => Object.values(t)))).digest('hex').slice(0, 16);
   console.log(`${values.email}: ${eventos.length} eventos, ${trades.length} trades, huella ${huella}`);
   if (values.periodo) {
-    const r = (await estadoDelTitular(db(), rows[0].id, values.desde)).resumen(values.periodo);
+    const r = (await estadoDelTitular(db(), rows[0].id)).resumen(values.periodo);
     const pesos = (c: number) => (c / 100).toFixed(2);
     const cuadra = r.saldoInicialBrokerCentavos + r.resultadoTradesCentavos + r.depositosCentavos + r.retirosCentavos === r.saldoFinalBrokerCentavos;
     console.log(`PERIODO ${r.periodo} | broker inicial ${pesos(r.saldoInicialBrokerCentavos)} + trades ${pesos(r.resultadoTradesCentavos)} + depósitos ${pesos(r.depositosCentavos)} ` +
@@ -34,21 +34,21 @@ try {
       `| ganancia realizada ${pesos(r.gananciaRealizadaCentavos)}, arrastre recuperado ${pesos(r.arrastreRecuperadoCentavos)} perdido ${pesos(r.arrastrePerdidoCentavos)} pendiente ${pesos(r.arrastrePendienteCentavos)}, ` +
       `flotante ${pesos(r.flotanteCentavos)}, comisión ${pesos(r.comisionCentavos)} (${r.comisionEtiqueta}), trader ${pesos(r.gananciaTraderCentavos)}`);
   } else if (values.incidencias) {
-    const { incidencias, payouts } = await estadoDelTitular(db(), rows[0].id, values.desde);
+    const { incidencias, payouts } = await estadoDelTitular(db(), rows[0].id);
     for (const i of incidencias.filter((i) => i.estado === 'abierta' && !['sin_cobertura', 'props_sin_broker', 'cuenta_numerica'].includes(i.codigo)))
       console.log(['INCIDENCIA', i.codigo, i.fecha ? hora(i.fecha) : '-', i.cuenta ?? '-', i.mensaje].join(' | '));
     const porCodigo = new Map<string, string>();
     for (const i of incidencias) porCodigo.set(i.codigo, `${incidencias.filter((x) => x.codigo === i.codigo && x.estado === 'abierta').length} abiertas / ${incidencias.filter((x) => x.codigo === i.codigo).length}`);
     console.log(`incidencias: ${[...porCodigo].map(([c, n]) => `${c} ${n}`).join('; ')}; payouts detectados ${payouts.filter((p) => p.cumpleRegla).length}`);
   } else if (values.cuentas) {
-    const vidas = (await estadoDelTitular(db(), rows[0].id, values.desde)).cuentas;
+    const vidas = (await estadoDelTitular(db(), rows[0].id)).cuentas;
     for (const v of vidas.filter((v) => v.estado !== 'viva' || v.vieneDe || v.faltaConfirmar))
       console.log(['CUENTA', v.cuenta, v.programa.fase, v.estado, `compra ${hora(v.primeraVezAt)}`, v.quemadaAt ? `quemada ${hora(v.quemadaAt)}` : '',
         v.pasoA ? `pasó a ${v.pasoA}` : '', v.vieneDe ? `viene de ${v.vieneDe}` : '', `piso ${v.pisoCentavos === null ? '-' : v.pisoCentavos / 100} saldo ${v.saldoActualCentavos / 100}`, v.faltaConfirmar ? `FALTA CONFIRMAR ${v.faltaConfirmar}` : ''].join(' | '));
     const cuenta = (e: string) => vidas.filter((v) => v.estado === e).length;
     console.log(`cuentas: ${vidas.length} (${cuenta('viva')} vivas, ${cuenta('quemada')} quemadas, ${cuenta('paso_a_funded')} pasaron a funded, ${cuenta('desaparecida')} desaparecidas)`);
   } else if (values.libro) {
-    const { libro, cuentasBroker } = await estadoDelTitular(db(), rows[0].id, values.desde);
+    const { libro, cuentasBroker } = await estadoDelTitular(db(), rows[0].id);
     const pesos = (c: number) => (c / 100).toFixed(2);
     for (const m of libro.filter((m) => m.tipo !== 'trade' && m.tipo !== 'props_sin_broker'))
       console.log(['LIBRO', hora(m.fecha), m.tipo, m.cuentaBroker ?? '-', pesos(m.resultadoCentavos), `saldo ${pesos(m.saldoDespuesCentavos)}`].join(' | '));
@@ -63,7 +63,7 @@ try {
     console.log(`libro: ${libro.length} movimientos (${cuenta('trade')} trades, ${cuenta('sin_cobertura')} sin cobertura, ${cuenta('props_sin_broker')} props sin broker, ` +
       `${cuenta('deposito')} depósitos, ${cuenta('retiro')} retiros, ${cuenta('trade_no_informado')} no informados); saldo libro ${pesos(final)} vs real ${pesos(real)}: ${final === real ? 'CUADRA' : 'NO CUADRA'}`);
   } else if (values.coberturas) {
-    const { coberturas, propsSinBroker, abiertos } = armarCoberturas(eventos);
+    const { coberturas, propsSinBroker, abiertos } = armarCoberturas(leerCuentas(eventos));
     const cortas = (cuentas: readonly { accountName: string }[]) => cuentas.map((c) => c.accountName.slice(-3)).join(',');
     for (const c of coberturas.filter((c) => !values.hasta || c.broker.abiertoAt < values.hasta))
       console.log(['COB', hora(c.broker.abiertoAt), c.broker.accountName, c.estado, (c.resultadoBrokerEnCentavos / 100).toFixed(2),

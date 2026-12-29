@@ -1,7 +1,6 @@
-import { detectarMovimientosDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
+import { detectarMovimientosDeDinero, type LecturaPlana } from '../Dinero/detectar-movimientos-de-dinero';
 import { diaDeTrading } from '../Dinero/dia-de-trading';
 import type { Trade } from '../Trades/armar-trades';
-import type { FilaTelemetria } from '../Trades/estado-en-vivo';
 
 export type PropuestaDePayout = Readonly<{
   cuenta: string;
@@ -41,8 +40,8 @@ function diasGanadores(trades: readonly Trade[], desde: string, hasta: string) {
  * a Funded (o el último payout) haya habido 5 días ganadores. Si no se cumple, se informa
  * igual para que el trader lo revise. El trader confirma cada payout.
  */
-export function detectarPayouts(cuenta: string, fundedDesde: string, trades: readonly Trade[], filas: readonly FilaTelemetria[]): PropuestaDePayout[] {
-  const bajadas = detectarMovimientosDeDinero(cuenta, trades, filas)
+export function detectarPayouts(cuenta: string, fundedDesde: string, trades: readonly Trade[], lecturas: readonly LecturaPlana[]): PropuestaDePayout[] {
+  const bajadas = detectarMovimientosDeDinero(cuenta, trades, lecturas)
     .filter((m) => m.efectivoCentavos < 0)
     .sort((a, b) => a.desde.localeCompare(b.desde));
   const propias = trades.filter((t) => t.accountName === cuenta);

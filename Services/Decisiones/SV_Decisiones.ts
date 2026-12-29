@@ -1,9 +1,10 @@
 import type pg from 'pg';
 import { validarDecision, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
-import { transaccion } from '../../DataBase/db';
+import { db, transaccion } from '../../DataBase/db';
 import { ErrorApp } from '../../Middlewares/errores';
 import { anularDecisiones, insertarDecision } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { periodosCerrados } from '../../Models/Cierres/MD_TB_Cierres';
+import { datosDeNinja } from '../Titular/SV_DatosDeNinja';
 import { cargarTitular, estadoDelTitular, type Titular } from '../Titular/SV_Titular';
 
 /**
@@ -11,10 +12,10 @@ import { cargarTitular, estadoDelTitular, type Titular } from '../Titular/SV_Tit
  * manda todas las cuentas juntas). Cada una se valida contra el estado vigente: la incidencia
  * tiene que estar abierta y la solución tiene que ser una de las que ofrece.
  */
-export async function registrarDecisiones(pool: pg.Pool, usuarioId: string, autorId: string, desde: string, decisiones: readonly Decision[], ahora = new Date()) {
+export async function registrarDecisiones(pool: pg.Pool, usuarioId: string, autorId: string, decisiones: readonly Decision[], ahora = new Date()) {
   if (!decisiones.length) throw new ErrorApp(422, 'DECISION_INVALIDA', 'No hay nada para registrar.');
   if (new Set(decisiones.map((d) => d.clave)).size !== decisiones.length) throw new ErrorApp(422, 'DECISION_INVALIDA', 'Hay dos decisiones para lo mismo.');
-  const { incidencias } = await estadoDelTitular(pool, usuarioId, desde, ahora);
+  const { incidencias } = await estadoDelTitular(pool, usuarioId, ahora);
   const vigentes = incidencias.filter((i) => i.estado !== 'resuelta');
   // El momento del punto de partida lo fija el servidor: es cuando el trader lo confirma.
   const finales = decisiones.map((d) => d.solucion === 'confirmar_punto_de_partida' ? { ...d, datos: { ...d.datos, at: ahora.toISOString() } } : d);
@@ -35,9 +36,10 @@ export type CambiosRevisados = Readonly<{ errores: readonly string[]; decisiones
 
 /** Revisa y guarda cambios juntos, todos o ninguno, con el titular bloqueado: dos a la vez no se pisan. */
 export async function guardarCambios(usuarioId: string, autorId: string, accion: string, cambios: unknown, revisar: (t: Titular, cerrados: ReadonlySet<string>) => CambiosRevisados, ahora: Date) {
+  const datos = await datosDeNinja(db(), usuarioId, ahora);
   await transaccion(async (cliente) => {
     await cliente.query('select 1 from usuarios where id = $1 for no key update', [usuarioId]);
-    const { errores, decisiones, anular } = revisar(await cargarTitular(cliente, usuarioId, ahora), await periodosCerrados(cliente, usuarioId));
+    const { errores, decisiones, anular } = revisar(await cargarTitular(cliente, usuarioId, datos, ahora), await periodosCerrados(cliente, usuarioId));
     if (errores.length) throw new ErrorApp(422, 'CAMBIO_INVALIDO', errores.length > 1 ? `${errores[0]} (Y ${errores.length - 1} más.)` : errores[0]);
     await anularDecisiones(cliente, usuarioId, anular);
     for (const d of decisiones) await insertarDecision(cliente, usuarioId, autorId, d);

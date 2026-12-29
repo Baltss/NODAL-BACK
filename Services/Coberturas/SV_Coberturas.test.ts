@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FilaTelemetria } from '../../Domain/Trades/estado-en-vivo';
+import { leerCuentas } from '../Trades/SV_Trades';
 import { armarCoberturas } from './SV_Coberturas';
 
 let id = 0;
@@ -16,11 +17,11 @@ const trade = (pc: string, cuenta: string, direccion: 'Long' | 'Short', antes: n
 
 describe('armarCoberturas', () => {
   it('empareja el broker de una PC con las props de la PC de una identidad (#71, 11/12)', () => {
-    const { coberturas, propsSinBroker } = armarCoberturas([
+    const { coberturas, propsSinBroker } = armarCoberturas(leerCuentas([
       ...trade('pc-titular', '2234971', 'Short', 18_000, 18_600),
       ...trade('pc-identidad', 'LFE05096653910086', 'Long', 50_000, 47_900),
       ...trade('pc-identidad', 'LFE05096653910087', 'Long', 50_000, 47_900)
-    ], new Date('2026-12-11T21:00:00Z'));
+    ], new Date('2026-12-11T21:00:00Z')));
 
     expect(coberturas).toHaveLength(1);
     expect(coberturas[0]).toMatchObject({ estado: 'ready', resultadoBrokerEnCentavos: 60_000 });

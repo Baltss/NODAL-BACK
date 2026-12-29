@@ -25,14 +25,17 @@ export type DineroDecidido = MovimientoDeDinero & Readonly<{
 const centavos = (valor: number) => Math.round(valor * 100);
 const numero = (valor: unknown) => (typeof valor === 'number' && Number.isFinite(valor) ? valor : null);
 
-/** Lecturas confiables con el broker plano: efectivo real, sin posición abierta, Net Liquidation informado. */
-export function lecturasPlanas(filas: readonly FilaTelemetria[]) {
+export type LecturaPlana = Readonly<{ at: string; cash: number; realizado: number | null }>;
+
+/** Lecturas confiables con la cuenta plana: efectivo real, sin posición abierta, Net Liquidation informado. */
+export function lecturasPlanas(filas: readonly FilaTelemetria[]): LecturaPlana[] {
   return filas
     .filter((f) => f.event_type === 'balance')
     .map((f) => ({ at: f.occurred_at, cash: numero(f.payload.cashValue), netLiq: numero(f.payload.netLiquidation),
       realizado: numero(f.payload.realizedProfitLoss), noRealizado: numero(f.payload.unrealizedProfitLoss) }))
     .filter((l) => l.cash !== null && l.netLiq !== null && l.netLiq > 0 && l.noRealizado === 0 && Math.abs(l.cash - l.netLiq) < 0.005)
-    .sort((a, b) => a.at.localeCompare(b.at));
+    .sort((a, b) => a.at.localeCompare(b.at))
+    .map(({ at, cash, realizado }) => ({ at, cash: cash!, realizado }));
 }
 
 /** Clasifica una diferencia de efectivo según cuánto explica el P&L realizado. */
@@ -48,8 +51,7 @@ function clasificar(efectivo: number, realizado: number): MovimientoDeDinero['ti
  * porque Ninja lo reinicia a las 17:00 NY) es un trade no informado; el resto es plata
  * que entró o salió.
  */
-export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Trade[], filas: readonly FilaTelemetria[]): MovimientoDeDinero[] {
-  const lecturas = lecturasPlanas(filas.filter((f) => f.account_name === cuenta));
+export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Trade[], lecturas: readonly LecturaPlana[]): MovimientoDeDinero[] {
   const cerrados = trades.filter((t) => t.accountName === cuenta && t.estado === 'closed' && t.saldoInicial !== null && t.saldoFinal !== null)
     .sort((a, b) => a.abiertoAt.localeCompare(b.abiertoAt));
   const tramos: { desde: string; hasta: string; inicio: number; fin: number }[] = [];
@@ -60,7 +62,7 @@ export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Tra
   const ultimo = cerrados.at(-1);
   const ultimaLectura = lecturas.at(-1);
   if (ultimo && ultimaLectura && ultimaLectura.at > (ultimo.asentadoAt ?? ultimo.ultimoEventoAt))
-    tramos.push({ desde: ultimo.planoAt ?? ultimo.ultimoEventoAt, hasta: ultimaLectura.at, inicio: ultimo.saldoFinal!, fin: ultimaLectura.cash! });
+    tramos.push({ desde: ultimo.planoAt ?? ultimo.ultimoEventoAt, hasta: ultimaLectura.at, inicio: ultimo.saldoFinal!, fin: ultimaLectura.cash });
 
   return tramos.flatMap((tramo) => {
     const efectivo = centavos(tramo.fin) - centavos(tramo.inicio);
@@ -74,7 +76,7 @@ export function detectarMovimientosDeDinero(cuenta: string, trades: readonly Tra
       realizado += diaDeTrading(a.at) === diaDeTrading(b.at) ? centavos(b.realizado) - centavos(a.realizado) : centavos(b.realizado);
     }
     // La primera lectura desde la que el saldo ya no cambió; si no hay, la apertura del trade siguiente.
-    const ultimaDistinta = enTramo.findLastIndex((l) => centavos(l.cash!) !== centavos(tramo.fin));
+    const ultimaDistinta = enTramo.findLastIndex((l) => centavos(l.cash) !== centavos(tramo.fin));
     const at = enTramo[ultimaDistinta + 1]?.at ?? tramo.hasta;
     return [{ cuenta, desde: tramo.desde, at, efectivoCentavos: efectivo - realizado,
       tradeNoInformadoCentavos: realizado, tipo: clasificar(efectivo, realizado) }];

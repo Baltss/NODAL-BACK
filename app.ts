@@ -2,6 +2,7 @@ import express from 'express';
 import { config } from './DataBase/config';
 import router from './Routes/routes';
 import { manejarErrores } from './Middlewares/errores';
+import { prepararMemoria } from './Services/Titular/SV_DatosDeNinja';
 
 export const app = express();
 
@@ -12,4 +13,5 @@ app.use(manejarErrores);
 
 if (process.env.NODE_ENV !== 'test') {
   app.listen(config.port, () => console.log(`NODAL-BACK escuchando en ${config.port}`));
+  prepararMemoria().catch((e) => console.error('MEMORIA_ERROR', (e as Error).message));
 }

@@ -84,3 +84,9 @@ export async function guardarEventoTelemetria(cliente: Cliente, e: {
   // Sin fila con ese id: es la misma ejecución que ya mandó otra PC (un solo hecho).
   return !rows[0] || rows[0].igual ? 'repetido' : 'distinto';
 }
+
+/** PCs de un usuario y la identidad de cada una (vacía si es la personal). */
+export async function pcsDeUsuario(cliente: Cliente, usuarioId: string): Promise<Map<string, string>> {
+  const { rows } = await cliente.query<{ id: string; de: string }>(`select id, coalesce(identidad_id::text, '') de from conectores where usuario_id = $1`, [usuarioId]);
+  return new Map(rows.map((r) => [r.id, r.de]));
+}
