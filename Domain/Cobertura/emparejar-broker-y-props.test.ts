@@ -7,6 +7,8 @@ import {
   type TradeClasificado,
 } from "./emparejar-broker-y-props";
 
+const emparejar = (...datos: Parameters<typeof emparejarBrokerYProps>) => emparejarBrokerYProps(...datos).coberturas;
+
 function trade(input: Partial<TradeClasificado> & Pick<TradeClasificado, "accountName" | "direccion" | "quantity" | "rol">): TradeClasificado {
   return {
     cuentaId: input.rol === "prop" ? `cuenta-${input.accountName}` : null,
@@ -25,6 +27,8 @@ function trade(input: Partial<TradeClasificado> & Pick<TradeClasificado, "accoun
     resultado: 100,
     asentadoAt: "2026-09-08T14:00:21.000Z",
     estado: "closed",
+    orden: null,
+    dineroEnMedio: null,
     ...input,
   };
 }
@@ -34,7 +38,7 @@ describe("automatic operation batches", () => {
     const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker" });
     const own = trade({ accountName: "own", direccion: "Long", quantity: 1, rol: "prop" });
     const identidad = trade({ accountName: "identidad", direccion: "Long", quantity: 1, rol: "prop", pcs: ["pc-identidad"] });
-    const batch = emparejarBrokerYProps([broker, own, identidad])[0];
+    const batch = emparejar([broker, own, identidad])[0];
     expect(batch.estado).toBe("ready");
     expect(batch.props.map((p) => p.accountName)).toEqual(["own", "identidad"]);
     expect(contarPropsDelBroker([broker, own, identidad], broker)).toBe(2);
@@ -45,7 +49,7 @@ describe("automatic operation batches", () => {
     const second = trade({ ...first, accountName: "broker-b", pcs: ["other-pc"] });
     const propA = trade({ accountName: "prop-a", direccion: "Long", quantity: 1, rol: "prop" });
     const propB = trade({ ...propA, accountName: "prop-b", cuentaId: "prop-b", pcs: ["other-pc"] });
-    expect(emparejarBrokerYProps([first, second, propA, propB]).map((batch) => ({
+    expect(emparejar([first, second, propA, propB]).map((batch) => ({
       estado: batch.estado, props: batch.props.map((p) => p.accountName),
     }))).toEqual([{ estado: "ready", props: ["prop-a"] }, { estado: "ready", props: ["prop-b"] }]);
   });
@@ -53,12 +57,12 @@ describe("automatic operation batches", () => {
   it("no saber de qué PC vino un trade no impide emparejarlo", () => {
     const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker", pcs: [] });
     const prop = trade({ accountName: "prop", direccion: "Long", quantity: 1, rol: "prop", pcs: [] });
-    expect(emparejarBrokerYProps([broker, prop])[0].estado).toBe("ready");
+    expect(emparejar([broker, prop])[0].estado).toBe("ready");
   });
 
   it("keeps a broker-only trade unmatched for explicit uncovered or artificial coverage confirmation", () => {
     const broker = trade({ accountName: "broker", direccion: "Short", quantity: 1, rol: "broker" });
-    expect(emparejarBrokerYProps([broker])[0].estado).toBe("unmatched");
+    expect(emparejar([broker])[0].estado).toBe("unmatched");
   });
   it("links five prop legs with their opposite broker hedge without user assignment", () => {
     const props = Array.from({ length: 5 }, (_, index) => trade({
@@ -75,14 +79,14 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    const [batch] = emparejarBrokerYProps([...props, broker]);
+    const [batch] = emparejar([...props, broker]);
 
     expect(batch.estado).toBe("ready");
     expect(batch.props).toHaveLength(5);
     expect(batch.reparto.map((l) => l.centavos)).toEqual([10_000, 10_000, 10_000, 10_000, 10_000]);
   });
 
-  it("conserva el total esperado mientras algunas replicas siguen cerrando", () => {
+  it("si el broker ya cerró, el grupo está completo aunque algunas props sigan abiertas", () => {
     const broker = trade({
       accountName: "Broker principal",
       direccion: "Short",
@@ -105,7 +109,7 @@ describe("automatic operation batches", () => {
     }));
 
     expect(contarPropsDelBroker([broker, firstClosed, ...remaining], broker)).toBe(5);
-    expect(emparejarBrokerYProps([broker, firstClosed, ...remaining])[0].props).toHaveLength(1);
+    expect(emparejar([broker, firstClosed, ...remaining])[0].props).toHaveLength(5);
   });
 
   it("no bloquea el lote por una cuenta de otro instrumento", () => {
@@ -149,7 +153,7 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    const [batch] = emparejarBrokerYProps([...props, broker]);
+    const [batch] = emparejar([...props, broker]);
 
     expect(batch.reparto.map((l) => l.centavos)).toEqual([-10_742, -10_743, -10_743]);
   });
@@ -175,7 +179,7 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    expect(emparejarBrokerYProps([...props, broker])[0]).toMatchObject({
+    expect(emparejar([...props, broker])[0]).toMatchObject({
       resultadoBrokerEnCentavos: 72_064,
       reparto: [14_412, 14_413, 14_413, 14_413, 14_413].map((centavos) => expect.objectContaining({ centavos })),
       estado: "ready",
@@ -198,7 +202,7 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    const [batch] = emparejarBrokerYProps([...props, broker]);
+    const [batch] = emparejar([...props, broker]);
 
     expect(batch.estado).toBe("ready");
     expect(batch.props).toHaveLength(5);
@@ -224,7 +228,7 @@ describe("automatic operation batches", () => {
     });
 
     expect(contarPropsDelBroker([...props, broker], broker)).toBe(5);
-    expect(emparejarBrokerYProps([...props, broker])[0]).toMatchObject({
+    expect(emparejar([...props, broker])[0]).toMatchObject({
       props: expect.arrayContaining(props.map((prop) => expect.objectContaining({
         accountName: prop.accountName,
       }))),
@@ -257,7 +261,7 @@ describe("automatic operation batches", () => {
     });
 
     expect(contarPropsDelBroker([primary, duplicate, broker], broker)).toBe(1);
-    expect(emparejarBrokerYProps([primary, duplicate, broker])[0]).toMatchObject({
+    expect(emparejar([primary, duplicate, broker])[0]).toMatchObject({
       resultadoBrokerEnCentavos: -12_574,
       props: [expect.objectContaining({ cuentaId: "franco-lucid" })],
       reparto: [expect.objectContaining({ centavos: -12_574 })],
@@ -281,7 +285,7 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    expect(emparejarBrokerYProps([prop, broker])[0]).toMatchObject({
+    expect(emparejar([prop, broker])[0]).toMatchObject({
       props: [],
       estado: "unmatched",
     });
@@ -310,7 +314,7 @@ describe("automatic operation batches", () => {
     });
 
     expect(contarPropsDelBroker([prop, broker], broker)).toBe(1);
-    expect(emparejarBrokerYProps([prop, broker])[0]).toMatchObject({
+    expect(emparejar([prop, broker])[0]).toMatchObject({
       props: [expect.objectContaining({ accountName: "LUCID1" })],
       estado: "ready",
     });
@@ -340,7 +344,7 @@ describe("automatic operation batches", () => {
     });
 
     expect(contarPropsDelBroker([...props, broker], broker)).toBe(5);
-    expect(emparejarBrokerYProps([...props, broker])[0]).toMatchObject({
+    expect(emparejar([...props, broker])[0]).toMatchObject({
       props: expect.arrayContaining(props.map((prop) => expect.objectContaining({ cuentaId: prop.cuentaId }))),
       estado: "ready",
     });
@@ -364,7 +368,7 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    expect(emparejarBrokerYProps([prop, broker])[0]).toMatchObject({
+    expect(emparejar([prop, broker])[0]).toMatchObject({
       props: [],
       estado: "unmatched",
     });
@@ -374,7 +378,7 @@ describe("automatic operation batches", () => {
     const first = trade({ accountName: "broker-a", rol: "broker", direccion: "Short", quantity: 1 });
     const second = trade({ ...first, accountName: "broker-b", eventoAperturaId: 2 });
     const prop = trade({ accountName: "prop", rol: "prop", direccion: "Long", quantity: 1 });
-    expect(emparejarBrokerYProps([first, second, prop]).map((batch) => batch.estado))
+    expect(emparejar([first, second, prop]).map((batch) => batch.estado))
       .toEqual(["conflict", "conflict"]);
   });
 
@@ -383,7 +387,7 @@ describe("automatic operation batches", () => {
       planoAt: "2026-09-08T14:00:02.000Z" });
     const prop = trade({ accountName: "prop", rol: "prop", direccion: "Long", quantity: 1,
       abiertoAt: "2026-09-08T14:00:05.000Z" });
-    expect(emparejarBrokerYProps([broker, prop])[0].estado).toBe("unmatched");
+    expect(emparejar([broker, prop])[0].estado).toBe("unmatched");
   });
 
   it("does not infer equivalences for other micro and mini instruments", () => {
@@ -402,7 +406,7 @@ describe("automatic operation batches", () => {
       rol: "broker",
     });
 
-    expect(emparejarBrokerYProps([prop, broker])[0]).toMatchObject({
+    expect(emparejar([prop, broker])[0]).toMatchObject({
       props: [],
       estado: "unmatched",
     });
@@ -417,7 +421,7 @@ describe("automatic operation batches", () => {
       rol: "broker", resultado, abiertoAt, planoAt: abiertoAt, ultimoEventoAt: abiertoAt, asentadoAt: abiertoAt });
 
     it("se suman al trade que acaba de cerrar y no quedan como trades sin cobertura (11/12)", () => {
-      const coberturas = emparejarBrokerYProps([principal(), ...props(),
+      const coberturas = emparejar([principal(), ...props(),
         orden("2026-12-11T20:39:25.000Z", -35.74, "Short"), orden("2026-12-11T20:39:26.000Z", -90.74, "Long")]);
       expect(coberturas).toHaveLength(1);
       expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 56_278 });
@@ -425,8 +429,8 @@ describe("automatic operation batches", () => {
       expect(coberturas[0].reparto.map((l) => l.centavos)).toEqual([28_139, 28_139]);
     });
 
-    it("un trade que abre más de 5 s después del cierre es un trade aparte", () => {
-      const coberturas = emparejarBrokerYProps([principal(), ...props(), orden("2026-12-11T20:39:40.000Z", -35.74, "Short")]);
+    it("un trade que abre más de 15 s después de que terminó el grupo es un trade aparte", () => {
+      const coberturas = emparejar([principal(), ...props(), orden("2026-12-11T20:39:40.000Z", -35.74, "Short")]);
       expect(coberturas.map((c) => c.estado)).toEqual(["ready", "unmatched"]);
       expect(coberturas[0].resultadoBrokerEnCentavos).toBe(68_926);
     });
@@ -437,12 +441,50 @@ describe("automatic operation batches", () => {
         direccion, quantity: 1, rol: "broker", resultado, abiertoAt, planoAt: abiertoAt, ultimoEventoAt: abiertoAt, asentadoAt });
       // Las props cierran después de que abren las órdenes y se asientan junto con ellas.
       const propsQueCierranTarde = props().map((p) => ({ ...p, planoAt: "2026-12-11T20:39:28.000Z", asentadoAt: "2026-12-11T20:39:31.000Z" }));
-      const coberturas = emparejarBrokerYProps([main, ...propsQueCierranTarde,
+      const coberturas = emparejar([main, ...propsQueCierranTarde,
         orden2("2026-12-11T20:39:25.000Z", "2026-12-11T20:39:31.000Z", -35.74, "Short"),
         orden2("2026-12-11T20:39:26.000Z", "2026-12-11T20:39:31.000Z", -90.74, "Long")]);
       expect(coberturas).toHaveLength(1);
       expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 56_278 });
       expect(coberturas[0].props).toHaveLength(2);
     });
+
+    it("a los 12 s también es del copiador, y una cadena se mide desde la última orden", () => {
+      const coberturas = emparejar([principal(), ...props(), orden("2026-12-11T20:39:36.000Z", -100, "Long"), orden("2026-12-11T20:39:48.000Z", -20, "Long")]);
+      expect(coberturas).toHaveLength(1);
+      expect(coberturas[0].copiador).toHaveLength(2);
+    });
+
+    const propsTarde = (v: Partial<TradeClasificado> = {}) => props().map((p) => ({ ...p, planoAt: "2026-12-11T21:30:00.000Z", ultimoEventoAt: "2026-12-11T21:30:00.000Z", asentadoAt: "2026-12-11T21:30:10.000Z", ...v }));
+
+    it("si el broker cerró antes que las props, cuenta desde que cierran las props", () => {
+      const coberturas = emparejar([principal(), ...propsTarde(), orden("2026-12-11T21:30:01.000Z", -80, "Long")]);
+      expect(coberturas).toHaveLength(1);
+      expect(coberturas[0]).toMatchObject({ estado: "ready", resultadoBrokerEnCentavos: 60_926 });
+    });
+
+    it("mientras las props siguen en trade no se abre otro: lo que aparece es del copiador; si tiene props propias, no", () => {
+      expect(emparejar([principal(), ...propsTarde(), orden("2026-12-11T21:00:00.000Z", -80, "Long")])).toHaveLength(1);
+      const otro = { abiertoAt: "2026-12-11T21:00:00.000Z", planoAt: "2026-12-11T21:05:00.000Z", ultimoEventoAt: "2026-12-11T21:05:00.000Z", asentadoAt: "2026-12-11T21:05:10.000Z" };
+      const conProps = emparejar([principal(), ...propsTarde(), trade({ ...principal(), ...otro }), trade({ ...props()[0], accountName: "LFE99", ...otro })]);
+      expect(conProps.map((c) => [c.estado, c.props.length, c.copiador.length])).toEqual([["ready", 2, 0], ["ready", 1, 0]]);
+    });
+
+    it("una prop trabada abierta no se traga los trades siguientes del broker", () => {
+      const trabadas = propsTarde({ estado: "open", planoAt: null, asentadoAt: null, ultimoEventoAt: "2026-12-14T20:00:00.000Z" });
+      const coberturas = emparejar([principal(), ...trabadas, orden("2026-12-14T15:00:00.000Z", -80, "Long")]);
+      expect(coberturas.map((c) => c.estado)).toEqual(["ready", "unmatched"]);
+    });
+  });
+
+  it("el grupo existe desde que abren: broker abierto con sus props, aunque alguna ya haya cerrado", () => {
+    const broker = trade({ accountName: "2234971", direccion: "Long", quantity: 1, rol: "broker", estado: "open", planoAt: null, asentadoAt: null, resultado: null, orden: "22081685058" });
+    const abierta = trade({ accountName: "LFE01", direccion: "Short", quantity: 1, rol: "prop", estado: "open", planoAt: null, asentadoAt: null, orden: "741804390339" });
+    const cerrada = trade({ accountName: "LFE02", direccion: "Short", quantity: 1, rol: "prop" });
+    const { coberturas, enCurso } = emparejarBrokerYProps([broker, abierta, cerrada]);
+    expect(coberturas).toEqual([]);
+    expect(enCurso).toHaveLength(1);
+    expect(enCurso[0].broker).toBe(broker);
+    expect(enCurso[0].props).toEqual([abierta, cerrada]);
   });
 });

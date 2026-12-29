@@ -110,4 +110,22 @@ describe.skipIf(!url)('Operaciones por HTTP', () => {
     expect([x.aplicado, y.aplicado].sort()).toEqual([false, true]);
     expect([...x.bloqueos, ...y.bloqueos].map((b: { codigo: string }) => b.codigo.split(':')[0])).toEqual(['EN_OTRA_MANUAL']);
   });
+
+  it('un grupo se ve desde que abre: el broker cubre a sus props, con el número de orden de cada una', async () => {
+    const abre = (pc: string, cuenta: string, direccion: 'Long' | 'Short', saldo: number, orden: string) => trade(pc, cuenta, '2026-12-23', '15:00', direccion, saldo, saldo + 100)
+      .map((e) => e.tipo === 'execution' ? { ...e, payload: { ...e.payload, orderId: orden } } : e);
+    const [broker, p1, p2] = [abre(PC, BROKER, 'Long', 10_200, '22081685058'), abre(PC, P1, 'Short', 49_000, '741804390339'), abre(PC_ALANIS, P2, 'Short', 49_000, '741804320339')];
+    await insertarEventos(db(), [...broker.slice(0, 3), ...p1.slice(0, 3), ...p2]); // P2 ya cerró
+    const enTrade = await ver();
+    expect(enTrade.enCurso).toMatchObject([{ cuentaBroker: BROKER, orden: '22081685058', direccion: 'Long',
+      props: [{ cuenta: P1, orden: '741804390339', cerro: false }, { cuenta: P2, orden: '741804320339', cerro: true, identidad: { nombre: 'Alanis' } }] }]);
+    const estadoDe = (r: { trades: { cuenta: string; estado: string }[] }) => r.trades.slice(0, 3).map((t) => [t.cuenta, t.estado]);
+    expect(estadoDe(enTrade)).toEqual([[BROKER, 'abierto'], [P1, 'abierto'], [P2, 'espera_al_broker']]);
+    // Cierra el broker: ya se sabe cuánto le toca a cada una, aunque P1 siga abierta. El grupo es el mismo.
+    await insertarEventos(db(), broker.slice(3));
+    const cerrado = await ver();
+    expect(cerrado.enCurso).toEqual([]);
+    expect(cerrado.conciliaciones[0]).toMatchObject({ clave: enTrade.enCurso[0].clave, resultadoCentavos: 10_000,
+      reparto: [{ cuenta: P1, centavos: 5_000, sigueAbierta: true }, { cuenta: P2, centavos: 5_000, sigueAbierta: false }] });
+  });
 });

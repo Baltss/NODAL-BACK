@@ -93,6 +93,22 @@ describe.skipIf(!url)('Broker por HTTP', () => {
     expect(await ver()).toMatchObject({ diferenciaCentavos: 0, cuentas: [{ operando: true }] });
   });
 
+  it('un depósito acreditado en medio de un trade no cuenta como ganancia y se pide registrar', async () => {
+    await db().query(`update decisiones set anulada_at = now() where solucion = 'eliminar'`);
+    const antes = await ver();
+    const [previo, entra, abre, sale, plano] = trade(PC, B1, '2026-12-16', '15:00', 'Long', 7_400, 7_500);
+    await insertarEventos(db(), [...trade(PC, B1, '2026-12-12', '15:00', 'Long', 7_300, 7_400).slice(3), previo, entra, abre,
+      lectura(B1, '2026-12-16T15:02:00.000Z', 9_400), sale, plano, lectura(B1, '2026-12-16T15:05:02.000Z', 9_500, 100)]);
+    const r = await ver();
+    const [cierre, deposito] = r.movimientos;
+    expect(cierre).toMatchObject({ tipo: 'trade', resultadoCentavos: 10_000, saldoDespuesCentavos: 950_000 });
+    expect(deposito).toMatchObject({ tipo: 'deposito', at: '2026-12-16T15:02:00.000Z', resultadoCentavos: 200_000, dinero: { pendiente: true } });
+    expect(r).toMatchObject({ diferenciaCentavos: 0, saldoCentavos: 950_000 });
+    expect(r.pendientes).toHaveLength(antes.pendientes.length + 1);
+    await cambiar({ tipo: 'dinero', clave: deposito.dinero.clave, dineroCentavos: 200_000 });
+    expect((await ver()).pendientes).toHaveLength(antes.pendientes.length);
+  });
+
   it('rechaza lo mal formado', async () => {
     for (const malo of [{ tipo: 'dinero', clave: 'x', dineroCentavos: 1.5 }, { tipo: 'tipo_de_cuenta', cuenta: B1, es: 'otro' }, null]) expect((await cambiar(malo)).code).toBe('PEDIDO_INVALIDO');
     expect((await cambiar({ tipo: 'dinero', clave: 'dinero:X@y', dineroCentavos: 1 })).code).toBe('CAMBIO_INVALIDO');

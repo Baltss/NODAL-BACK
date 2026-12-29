@@ -6,7 +6,7 @@ import { detectarPayouts } from './detectar-payouts';
 
 const CUENTA = 'LFF05096533610024';
 const trade = (dia: string, saldoInicial: number, saldoFinal: number): Trade => ({
-  accountName: CUENTA, connectionName: 'Lucid', direccion: 'Short', quantity: 1, instrumentos: ['NQ 03-27'], cantidadEjecuciones: 2,
+  accountName: CUENTA, connectionName: 'Lucid', direccion: 'Short', quantity: 1, instrumentos: ['NQ 03-27'], cantidadEjecuciones: 2, orden: null, dineroEnMedio: null,
   abiertoAt: `${dia}T15:00:00Z`, planoAt: `${dia}T15:10:00Z`, ultimoEventoAt: `${dia}T15:10:00Z`, asentadoAt: `${dia}T15:10:10Z`,
   estado: 'closed', eventoAperturaId: 1, saldoInicial, saldoFinal, resultado: saldoFinal - saldoInicial, minimoNetLiq: null, minimoNetLiqAt: null
 });
