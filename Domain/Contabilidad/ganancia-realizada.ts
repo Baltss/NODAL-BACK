@@ -58,8 +58,10 @@ export function calcularGananciaRealizada(datos: Readonly<{
         .map((l) => ({ fecha: m.fecha, orden: ORDEN.linea, tipo: 'linea' as const, centavos: l.centavos }))),
       ...datos.payouts.filter((p) => p.confirmado && nombres.has(p.cuenta) && p.at > datos.partida.at)
         .map((p) => ({ fecha: p.at, orden: ORDEN.payout, tipo: 'payout' as const, centavos: p.recibidoCentavos })),
-      ...(ultima.estado === 'quemada' && ultima.quemadaAt ? [{ fecha: ultima.quemadaAt, orden: ORDEN.quema, tipo: 'quema' as const, centavos: 0 }] : []),
     ].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.orden - b.orden);
+    // La quema cierra la cadena, así que va al final: el trade que la causó suele cerrar en el broker después que en la prop.
+    if (ultima.estado === 'quemada' && ultima.quemadaAt)
+      pasos.push({ fecha: [ultima.quemadaAt, ...pasos.map((p) => p.fecha)].sort().at(-1)!, orden: ORDEN.quema, tipo: 'quema', centavos: 0 });
 
     let acumulado = 0;
     for (const p of pasos) {

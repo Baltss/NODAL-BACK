@@ -37,6 +37,23 @@ describe('calcularGananciaRealizada', () => {
     expect(r.cadenas[0]).toMatchObject({ cerrada: true, acumuladoCentavos: 0 });
   });
 
+  it('el trade que quema la cuenta cierra en el broker unos segundos después: su resultado entra en la quema', () => {
+    const cuentas = [vida('E', { estado: 'quemada', quemadaAt: '2026-12-04T16:00:00Z' })];
+    const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas, libro: [linea('2026-12-03T15:00:00Z', 'E', -30_000), linea('2026-12-04T16:00:07Z', 'E', 205_000)], payouts: [], precios: sin({ E: 13_510 }) });
+    expect(r.eventos).toEqual([{ fecha: '2026-12-04T16:00:07Z', cadena: 'E', tipo: 'quema', centavos: 161_490 }]);
+    expect(r.cadenas[0]).toMatchObject({ cerrada: true, acumuladoCentavos: 0 });
+  });
+
+  it('nada se pierde: lo realizado más lo abierto es todo lo que pasó, en cualquier orden', () => {
+    const cuentas = [vida('Q', { estado: 'quemada', quemadaAt: '2026-12-04T16:00:00Z' }), vida('E', { estado: 'paso_a_funded', pasoA: 'F' }), vida('F', { vieneDe: 'E', estado: 'quemada', quemadaAt: '2026-12-10T16:00:00Z' }), vida('V')];
+    const libro = ['Q', 'E', 'F', 'V'].flatMap((c, i) => ['03T15:00:00', '04T15:59:59', '04T16:00:01', '10T15:00:00', '10T16:00:30'].map((t, j) => linea(`2026-12-${t}Z`, c, (i + 1) * 1_000 * (j % 2 ? -7 : 11))));
+    const payouts = [pago('F', '2026-12-09T13:00:00Z', 178_842), pago('V', '2026-12-09T13:00:00Z', 1)];
+    const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas, libro, payouts, precios: sin({ Q: 13_510, E: 13_510, V: 13_510 }) });
+    const total = libro.reduce((t, m) => t + m.resultadoCentavos, 0) + 178_843 - 3 * 13_510;
+    expect(r.eventos.reduce((t, e) => t + e.centavos, 0) + r.cadenas.reduce((t, c) => t + c.acumuladoCentavos, 0)).toBe(total);
+    expect(r.cadenas.filter((c) => c.cerrada).every((c) => c.acumuladoCentavos === 0)).toBe(true);
+  });
+
   it('una cuenta comprada sin precio cargado queda marcada; una heredada no necesita precio', () => {
     const r = calcularGananciaRealizada({ partida: PARTIDA, cuentas: [vida('N'), vida('H', { primeraVezAt: '2026-11-20T12:00:00Z' })], libro: [], payouts: [], precios: sin() });
     expect(r.cadenas.map((c) => [c.cuentas[0], c.heredada, c.sinPrecio])).toEqual([['N', false, true], ['H', true, false]]);
