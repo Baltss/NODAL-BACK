@@ -5,8 +5,10 @@ import type { CambioDeUsuario } from '../../Domain/Administracion/revisar-cambio
 import { tokenDeSesion } from '../../Middlewares/sesion';
 import { hashSecreto } from '../../Security/secretos';
 import { estadoDelSegundoFactor, verificarSegundoFactor } from '../../Services/Administracion/SV_SegundoFactor';
+import { panelDeNodal, panelDeSala } from '../../Services/Administracion/SV_Paneles';
 import { cambiarSalas } from '../../Services/Administracion/SV_Salas';
 import { cambiarUsuario, historial, usuariosDeNodal } from '../../Services/Administracion/SV_Usuarios';
+import { leerPeriodo } from '../../Services/Operaciones/SV_Operaciones';
 import { entero, leerUno, texto, uuid } from '../leer-pedido';
 
 export const OBR_SegundoFactor_CTS = async (_req: Request, res: Response) => {
@@ -49,6 +51,12 @@ function leerCambioDeSala({ tipo, nombre, admin, sala, usuario, desde, traderBps
 export const CambiarSalas_CTS = async (req: Request, res: Response) => {
   await cambiarSalas(res.locals.usuarioId, leerUno(req.body, leerCambioDeSala));
   res.json({ ok: true });
+};
+export const OBR_Panel_CTS = async (req: Request, res: Response) => {
+  res.json({ ok: true, ...await panelDeNodal(db(), leerPeriodo(req.query.periodo)) });
+};
+export const OBR_MiSala_CTS = async (req: Request, res: Response) => {
+  res.json({ ok: true, ...await panelDeSala(db(), res.locals.usuarioId, leerPeriodo(req.query.periodo)) });
 };
 export const OBR_Historial_CTS = async (_req: Request, res: Response) => {
   res.json({ ok: true, historial: await historial(db()) });

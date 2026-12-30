@@ -3,7 +3,7 @@ import type pg from 'pg';
 type Cliente = pg.Pool | pg.PoolClient;
 export type Usuario = { id: string; nombre: string; email: string; rol: 'master' | 'trader' };
 /** `segundo_factor_at`: cuándo puso el código del celular en esta sesión. */
-export type Sesion = Usuario & { segundo_factor_at: Date | null };
+export type Sesion = Usuario & { segundo_factor_at: Date | null; /** Nombre de la sala que administra. */ sala: string | null };
 
 /** El usuario activo de esa cuenta de Google. La primera vez se lo reconoce por el correo y queda vinculado. */
 export async function usuarioDeGoogle(cliente: Cliente, googleId: string, email: string): Promise<Usuario | null> {
@@ -40,13 +40,17 @@ export async function insertarSesion(cliente: Cliente, tokenHash: string, usuari
 /** Quién es el dueño de la sesión. Un usuario revocado queda afuera en el acto. */
 export async function usuarioDeSesion(cliente: Cliente, tokenHash: string): Promise<Sesion | null> {
   const { rows } = await cliente.query<Sesion>(
-    `select u.id, u.nombre, u.email, u.rol, s.segundo_factor_at from sesiones s join usuarios u on u.id = s.usuario_id
+    `select u.id, u.nombre, u.email, u.rol, s.segundo_factor_at, l.nombre sala from sesiones s join usuarios u on u.id = s.usuario_id left join salas l on l.admin_id = u.id
       where s.token_hash = $1 and s.expira_at > now() and u.estado = 'activo'`, [tokenHash]);
   return rows[0] ?? null;
 }
 
 export async function borrarSesion(cliente: Cliente, tokenHash: string) {
   await cliente.query('delete from sesiones where token_hash = $1', [tokenHash]);
+}
+
+export async function existeUsuario(cliente: Cliente, id: string) {
+  return (await cliente.query('select 1 from usuarios where id = $1', [id])).rowCount === 1;
 }
 
 export async function usuariosActivos(cliente: Cliente) {

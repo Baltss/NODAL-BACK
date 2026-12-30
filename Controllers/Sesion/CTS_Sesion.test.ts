@@ -49,7 +49,7 @@ describe.skipIf(!url)('sesión con Google', () => {
 
   it('entra, la cookie queda protegida, y al salir deja de valer', async () => {
     const r = await entrar(credencial());
-    expect(r).toMatchObject({ status: 200, usuario: { nombre: 'Tito', email: 't@x', rol: 'trader' } });
+    expect(r).toMatchObject({ status: 200, usuario: { nombre: 'Tito', email: 't@x', rol: 'trader', sala: null } });
     expect(r.usuario).not.toHaveProperty('id');
     for (const parte of ['__Host-nodal=', 'HttpOnly', 'Secure', 'SameSite=Strict', 'Path=/']) expect(r.cookie).toContain(parte);
     const cookie = soloToken(r.cookie);

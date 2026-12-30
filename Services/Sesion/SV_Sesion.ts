@@ -24,7 +24,7 @@ async function leerCredencial(credencial: string) {
   throw new ErrorApp(401, 'GOOGLE_INVALIDO', 'Google no pudo confirmar tu cuenta. Probá entrar de nuevo.');
 }
 
-/** Entra con Google. Quien no tiene acceso no entra: queda su pedido, para que lo apruebe un Admin Master. */
+/** Entra con Google y devuelve la llave de la sesión. Quien no tiene acceso no entra: queda su pedido, para que lo apruebe un Admin Master. */
 export async function entrarConGoogle(pool: pg.Pool, credencial: string, ahora = new Date()) {
   const { googleId, email, nombre } = await leerCredencial(credencial);
   const usuario = await usuarioDeGoogle(pool, googleId, email);
@@ -39,5 +39,5 @@ export async function entrarConGoogle(pool: pg.Pool, credencial: string, ahora =
   }
   const token = nuevoToken();
   await insertarSesion(pool, hashSecreto(token), usuario.id, new Date(ahora.getTime() + SESION_MS).toISOString());
-  return { usuario, token };
+  return token;
 }
