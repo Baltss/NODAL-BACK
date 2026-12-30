@@ -35,7 +35,7 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
     await db().query(`insert into usuarios (id, email, nombre, rol, estado) values ('${U}', 't@x', 'T', 'trader', 'activo')`);
     await insertarSesion(db(), hashSecreto('prueba'), U, '2100-01-01');
     await db().query(`insert into conectores (id, usuario_id) values ('${PC}', '${U}')`);
-    await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ('${U}', 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-12-01T03:00:00.000Z","arrastreHeredadoCentavos":0}', 'x', '${U}')`);
+    await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ('${U}', 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-12-01T03:00:00.000Z"}', 'x', '${U}')`);
     await insertarInventarios(db(), [
       inventario('2026-11-30T12:00:00.000Z', { [VIEJA]: 50_900, [FUNDED]: 50_000 }),
       inventario('2026-12-10T12:00:00.000Z', { [VIEJA]: 50_900, [FUNDED]: 0, [NUEVA]: 50_000 }), // 0: lectura al reconectar
@@ -56,9 +56,9 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
     const r = await pedir('');
     expect(r).toMatchObject({ status: 200, partidaAt: '2026-12-01T03:00:00.000Z' });
     expect(await ver(NUEVA)).toMatchObject({ empresa: 'Lucid', plan: 'Flex', fase: 'Evaluation', tamanoCentavos: 5_000_000, estado: 'viva', saldoCentavos: 4_900_000, pisoCentavos: 4_800_000,
-      faltaConfirmar: null, diasOperados: 1, llevaPrecio: true, faltaPrecio: true, precio: null, arrastreCentavos: 30_000,
+      faltaConfirmar: null, etapa: 2, llevaPrecio: true, faltaPrecio: true, precio: null, arrastreCentavos: 30_000,
       movimientos: [{ tipo: 'trade', detalle: 'Long 1 NQ 03-27', resultadoCentavos: -100_000, arrastreCentavos: 30_000, saldoCentavos: 4_900_000 }] });
-    expect(await ver(VIEJA)).toMatchObject({ faltaConfirmar: 'piso', pisoCentavos: 4_890_000, llevaPrecio: false, diasOperados: null });
+    expect(await ver(VIEJA)).toMatchObject({ faltaConfirmar: 'piso', pisoCentavos: 4_890_000, llevaPrecio: false, etapa: null });
     expect(r.payouts).toMatchObject([{ cuenta: FUNDED, salioCentavos: 200_000, estado: 'pendiente', recibidoCentavos: null }]);
   });
 

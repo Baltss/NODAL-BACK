@@ -9,7 +9,7 @@ import { claves } from './claves';
 export type Solucion =
   | 'conciliar' | 'eliminar' | 'confirmar_sin_cobertura' | 'confirmar_props_sin_broker' | 'confirmar_movimiento' | 'confirmar_payout'
   | 'no_es_payout' | 'cerrar_trade' | 'indicar_cuenta_funded' | 'confirmar_plan' | 'confirmar_piso' | 'marcar_quemada' | 'confirmar_tipo_de_cuenta'
-  | 'confirmar_punto_de_partida' | 'cargar_precio' | 'ya_la_tenia' | 'payout_manual' | 'paso_a_live';
+  | 'confirmar_punto_de_partida' | 'cargar_precio' | 'payout_manual' | 'paso_a_live';
 
 export type Incidencia = Readonly<{
   codigo: 'cobertura_ambigua' | 'sin_cobertura' | 'props_sin_broker' | 'deposito' | 'retiro' | 'payout'
@@ -74,10 +74,10 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
       mensaje: 'Realizá tu punto de partida: hasta entonces la app no contabiliza ningún trade.', soluciones: ['confirmar_punto_de_partida'] });
   for (const c of datos.cuentasSinPrecio)
     agregar({ codigo: 'precio_pendiente', clave: claves.precio(c.cuenta), fecha: c.primeraVezAt, cuenta: c.cuenta,
-      mensaje: 'Cargá el precio de compra de esta cuenta.', soluciones: ['cargar_precio', 'ya_la_tenia'] });
+      mensaje: 'Cargá el precio de compra de esta cuenta.', soluciones: ['cargar_precio'] });
   for (const c of datos.cuentasSinOrigen)
-    agregar({ codigo: 'funded_sin_origen', clave: claves.heredada(c.cuenta), fecha: c.primeraVezAt, cuenta: c.cuenta,
-      mensaje: 'Decí si ya tenías esta cuenta o de qué evaluación viene.', soluciones: ['ya_la_tenia', 'indicar_cuenta_funded'] });
+    agregar({ codigo: 'funded_sin_origen', clave: claves.origen(c.cuenta), fecha: c.primeraVezAt, cuenta: c.cuenta,
+      mensaje: 'Decí de qué evaluación viene esta cuenta. Si ya la tenías al empezar, agregala en tu punto de partida.', soluciones: ['indicar_cuenta_funded', 'confirmar_punto_de_partida'] });
 
   for (const c of datos.coberturas) {
     const clave = claves.cobertura(c);

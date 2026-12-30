@@ -66,6 +66,8 @@ export function reglaDePiso(cuenta: DatosDePiso) {
     /** Piso de un día, con el mejor cierre de los días anteriores y el saldo con el que empieza. */
     pisoDelDia: (mejorCierre: number, saldoAlEmpezar: number) =>
       Math.max(segunCierres(mejorCierre), regla.perdidaDiaria ? saldoAlEmpezar - regla.perdidaDiaria * 100 : -Infinity),
+    /** Sin la pérdida diaria: es el piso que se guarda y se sigue. */
+    pisoSegunCierres: segunCierres,
     /** Ya no puede subir más: no importa qué cierres hubo antes. */
     estaFijo: (mejorCierre: number) => segunCierres(mejorCierre) === maximo,
   };

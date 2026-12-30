@@ -24,9 +24,13 @@ export async function darDeBajaIdentidad(cliente: Cliente, id: string) {
   await cliente.query('update identidades set baja_at = now() where id = $1', [id]);
 }
 
+/** Una cuenta que el trader cargó a mano no la mostró ninguna PC: esto ocupa el lugar de la PC. */
+export const PC_A_MANO = 'a-mano:';
+
 /** Identidad de cada PC del usuario; las PCs personales no tienen. */
 export async function identidadDeCadaPC(cliente: Cliente, usuarioId: string): Promise<Map<string, Identidad>> {
   const { rows } = await cliente.query<Identidad & { conector_id: string }>(
-    `select c.id conector_id, i.id, i.nombre, i.color, i.estado from conectores c join identidades i on i.id = c.identidad_id where c.usuario_id = $1`, [usuarioId]);
+    `select c.id::text conector_id, i.id, i.nombre, i.color, i.estado from conectores c join identidades i on i.id = c.identidad_id where c.usuario_id = $1
+     union all select $2 || id, id, nombre, color, estado from identidades where usuario_id = $1`, [usuarioId, PC_A_MANO]);
   return new Map(rows.map(({ conector_id, ...identidad }) => [conector_id, identidad]));
 }

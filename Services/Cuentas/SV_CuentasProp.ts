@@ -62,7 +62,7 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
   };
 
   return {
-    partidaAt: partida?.at ?? null, billeteras: billeterasParaElegir(titular), arrastreHeredadoCentavos: realizado.arrastrePendienteCentavos,
+    partidaAt: partida?.at ?? null, billeteras: billeterasParaElegir(titular),
     cuentas: cuentas.map((v) => {
       const precio = precioDe(v);
       if (precio) anotar(v.cuenta, { at: v.primeraVezAt, tipo: 'compra', detalle: null, resultadoCentavos: null, arrastreCentavos: -precio.centavos, saldoCentavos: v.saldoInicialCentavos });
@@ -70,10 +70,10 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
       if (fin) anotar(v.cuenta, { at: fin.at, tipo: fin.tipo, detalle: null, resultadoCentavos: null, arrastreCentavos: null, saldoCentavos: null });
       return {
         cuenta: v.cuenta, empresa: nombreDeEmpresa(v.programa.codigoEmpresa), plan: v.programa.producto, fase: v.programa.fase, tamanoCentavos: v.saldoInicialCentavos,
-        diasOperados: v.diasOperados, identidad: identidadDe(v.cuenta), estado: v.estado, desde: v.primeraVezAt, cerradaAt: cerradaDesde(v),
+        etapa: v.etapa, identidad: identidadDe(v.cuenta), estado: v.estado, desde: v.primeraVezAt, cerradaAt: cerradaDesde(v),
         saldoCentavos: v.saldoActualCentavos, pisoCentavos: v.pisoCentavos, faltaConfirmar: v.estado === 'viva' ? v.faltaConfirmar : null,
         vieneDe: v.vieneDe, pasoA: v.pasoA, arrastreCentavos: arrastre.get(v.cuenta) ?? null,
-        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), sinOrigen: sinOrigen.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null, pasoALive: decision.get(claves.live(v.cuenta))?.clave ?? null, yaLaTenia: decision.get(claves.heredada(v.cuenta))?.clave ?? null, unidaAMano: (v.vieneDe && decision.get(claves.pase(v.vieneDe))?.clave) || null,
+        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), sinOrigen: sinOrigen.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null, pasoALive: decision.get(claves.live(v.cuenta))?.clave ?? null, unidaAMano: (v.vieneDe && decision.get(claves.pase(v.vieneDe))?.clave) || null,
         // Lo último arriba; en un mismo instante, el cierre después del trade que lo causó.
         movimientos: movimientos.get(v.cuenta)!.sort((a, b) => b.at.localeCompare(a.at) || Number(b.tipo === fin?.tipo) - Number(a.tipo === fin?.tipo)),
       };

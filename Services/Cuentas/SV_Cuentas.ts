@@ -1,7 +1,7 @@
 import { armarCuentasProp, type ObservacionDeInventario, type ProgramaDeCuenta } from '../../Domain/Cuentas/armar-cuentas-prop';
 import { clasificarCuenta } from '../../Domain/Cuentas/clasificar-cuenta';
-import { confirmadoDeCadaCuenta, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
-import type { Identidad } from '../../Models/Identidades/MD_TB_Identidades';
+import { confirmadoDeCadaCuenta, puntoDePartida, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { PC_A_MANO, type Identidad } from '../../Models/Identidades/MD_TB_Identidades';
 import type { VistaDeCuenta } from '../../Models/Ninja/MD_TB_NinjaInventarios';
 import type { Trade } from '../../Domain/Trades/armar-trades';
 
@@ -24,6 +24,14 @@ export function armarCuentasDelTitular(trades: readonly Trade[], vistas: readonl
     if (programa) cuentas.set(cuenta, programa);
   }
   return armarCuentasProp(cuentas, trades, vistas.filter((v) => cuentas.has(v.cuenta)), confirmadoDeCadaCuenta(decisiones), ahora);
+}
+
+/** Suma las cuentas que el trader agregó a mano en su punto de partida, hasta que Ninja las muestre. */
+export function conCuentasAMano(vistas: readonly VistaDeCuenta[], decisiones: readonly Decision[]): readonly VistaDeCuenta[] {
+  const seVen = new Set(vistas.map((v) => v.cuenta));
+  const aMano = (puntoDePartida(decisiones)?.cuentas ?? []).flatMap(({ cuenta, at, aMano: m }) => m && !seVen.has(cuenta)
+    ? [{ cuenta, conexion: '', conector_id: PC_A_MANO + (m.identidad ?? ''), de: m.identidad ?? '', veces: 1, at, saldo: m.saldoCentavos / 100 }] : []);
+  return aMano.length ? [...vistas, ...aMano].sort((a, b) => a.at.localeCompare(b.at)) : vistas;
 }
 
 /** La identidad de una cuenta es la de la PC que más veces la mostró. */

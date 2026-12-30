@@ -14,12 +14,13 @@ import { anularDecisiones, decisionesVigentes, insertarDecision } from '../../Mo
 import { identidadDeCadaPC } from '../../Models/Identidades/MD_TB_Identidades';
 import { datosDeNinja, type DatosDeNinja } from '../Titular/SV_DatosDeNinja';
 import { clasificarTrades } from '../Coberturas/SV_Coberturas';
-import { armarCuentasDelTitular, identidadDeCadaCuenta } from '../Cuentas/SV_Cuentas';
+import { armarCuentasDelTitular, conCuentasAMano, identidadDeCadaCuenta } from '../Cuentas/SV_Cuentas';
 
 const centavos = (valor: number | null) => valor === null ? null : Math.round(valor * 100);
 
-async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, { cuentas: datos, vistas }: DatosDeNinja, ahora: Date) {
+async function cargar(cliente: pg.Pool | pg.PoolClient, usuarioId: string, { cuentas: datos, vistas: deNinja }: DatosDeNinja, ahora: Date) {
   const decisiones = await decisionesVigentes(cliente, usuarioId);
+  const vistas = conCuentasAMano(deNinja, decisiones);
   const trades = clasificarTrades(datos, decisiones);
   const cuentas = (c: Conciliacion) => armarCuentasDelTitular(c.trades.filter((t) => !c.eliminados.has(t)), vistas, decisiones, ahora)
     .map((v) => ({ ...v, cerradaAt: cerradaDesde(v) }));

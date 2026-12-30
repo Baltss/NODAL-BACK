@@ -11,7 +11,7 @@ import { CambiarBilleteras_CTS, OBR_Contabilidad_CTS } from '../Controllers/Cont
 import { OBR_Inicio_CTS } from '../Controllers/Inicio/CTS_Inicio';
 import { CambiarIdentidades_CTS, CrearInstalador_CTS, DescargarInstalador_CTS, OBR_Identidades_CTS } from '../Controllers/Identidades/CTS_Identidades';
 import { CerrarMes_CTS, OBR_Cierres_CTS, OBR_InformeDelCierre_CTS, ReabrirMes_CTS } from '../Controllers/Cierres/CTS_Cierres';
-import { ContestarRehacerPartida_CTS, CorregirArrastre_CTS, HacerPuntoDePartida_CTS, OBR_PuntoDePartida_CTS, PedirRehacerPartida_CTS } from '../Controllers/Partida/CTS_PuntoDePartida';
+import { ContestarRehacerPartida_CTS, CorregirCuentasDePartida_CTS, HacerPuntoDePartida_CTS, OBR_CuentaParaSumar_CTS, OBR_PuntoDePartida_CTS, PedirRehacerPartida_CTS } from '../Controllers/Partida/CTS_PuntoDePartida';
 import { CrearCodigoDeMimical_CTS, DescargarMimical_CTS, OBR_Mimical_CTS, ValidarMimical_CTS, VincularMimical_CTS } from '../Controllers/Mimical/CTS_Mimical';
 import { CambiarSalas_CTS, CambiarUsuario_CTS, OBR_Historial_CTS, OBR_MiSala_CTS, OBR_Panel_CTS, OBR_SegundoFactor_CTS, OBR_Usuarios_CTS, VerificarSegundoFactor_CTS } from '../Controllers/Administracion/CTS_Administracion';
 import { exigirConector } from '../Middlewares/conector';
@@ -52,7 +52,8 @@ router.post('/api/contabilidad/cambios', aplicacion, CambiarBilleteras_CTS);
 router.get('/api/inicio', aplicacion, OBR_Inicio_CTS);
 router.get('/api/punto-de-partida', aplicacion, OBR_PuntoDePartida_CTS);
 router.post('/api/punto-de-partida', aplicacion, HacerPuntoDePartida_CTS);
-router.post('/api/punto-de-partida/arrastre', aplicacion, CorregirArrastre_CTS);
+router.get('/api/punto-de-partida/cuenta', aplicacion, OBR_CuentaParaSumar_CTS);
+router.post('/api/punto-de-partida/cuentas', aplicacion, CorregirCuentasDePartida_CTS);
 router.post('/api/punto-de-partida/rehacer', aplicacion, PedirRehacerPartida_CTS);
 router.get('/api/identidades', aplicacion, OBR_Identidades_CTS);
 router.post('/api/identidades/cambios', aplicacion, CambiarIdentidades_CTS);

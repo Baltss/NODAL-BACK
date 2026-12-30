@@ -14,6 +14,8 @@ export type ProgramaDeCuenta = Omit<DatosDePiso, 'saldoInicialCentavos'> & Reado
 export type Confirmado = Readonly<{
   /** FTMO: Growth o Pro. */
   plan?: string;
+  /** Qué día de esta fase le tocaba operar en ese momento (3: E3 o F3); desde ahí la cuenta la app. */
+  etapa?: Readonly<{ at: string; numero: number }>;
   /** Piso que mostraba la firma en ese momento; desde ahí lo sigue la app. */
   piso?: Readonly<{ at: string; centavos: number }>;
   quemada?: boolean;
@@ -38,8 +40,14 @@ export type VidaDeCuenta = Readonly<{
   /** Cuándo dijo el trader que pasó a Live: no se opera más, pero puede seguir recibiendo payouts. */
   pasoALiveAt: string | null;
   alcanzoObjetivo: boolean;
-  /** Días de trading que operó en esta fase (E1, E2, F1…). null: ya venía operando antes de que la app la viera. */
-  diasOperados: number | null;
+  /** Qué día de esta fase le toca operar: 1 es E1 o F1. null: ya venía operando y nadie dijo en cuál estaba. */
+  etapa: number | null;
+  /** La app la vio desde que la entregó la firma: su etapa y su piso no los tiene que decir nadie. */
+  seguidaDesdeElInicio: boolean;
+  /** Con cuánto empezó el día de trading de hoy. */
+  saldoDelDiaCentavos: number;
+  /** Mejor cierre hasta ayer, del que sale el piso. */
+  mejorCierreCentavos: number;
   /** Piso de hoy. null: su plan no tiene regla y nadie lo confirmó. */
   pisoCentavos: number | null;
   /** Qué falta para calcular el piso exacto: el plan, o el piso actual de una cuenta con historia previa. */
@@ -138,12 +146,19 @@ function vidaDe(cuenta: string, original: ProgramaDeCuenta, todos: readonly Trad
   const pisoCentavos = piso();
 
   const primeraVezAt = [vistas[0]?.at, trades[0]?.abiertoAt].filter(Boolean).sort()[0]!;
+  // Los días anteriores a hoy que operó; en una cerrada, hasta su último trade.
+  const dias = [...new Set(trades.map((t) => diaDeTrading(t.planoAt ?? t.abiertoAt)))].sort();
+  const hoy = diaDeTrading(ahora.toISOString());
+  const cerrada = quemadaAt || confirmado.quemada || confirmado.pasoALiveAt || yaNoAparece;
+  const hasta = cerrada ? dias.at(-1) ?? hoy : hoy;
+  const desde = confirmado.etapa ? { dia: diaDeTrading(confirmado.etapa.at), numero: confirmado.etapa.numero } : nueva ? { dia: '', numero: 1 } : null;
   const pisoSeguro = regla ? nueva || confirmadoAplicado || regla.estaFijo(mejorCierre) : confirmado.piso !== undefined;
   return {
     cuenta, programa, primeraVezAt, ultimaVezAt, saldoInicialCentavos, saldoActualCentavos,
     // Al pasarla a Live la firma puede vaciarla, y parece una quema: vale lo que dijo el trader.
     quemadaAt: confirmado.pasoALiveAt ? null : quemadaAt ?? (confirmado.quemada ? trades.at(-1)?.planoAt ?? ultimaVezAt : null), pasoALiveAt: confirmado.pasoALiveAt ?? null, alcanzoObjetivo, pisoCentavos,
-    diasOperados: nueva ? new Set(trades.map((t) => diaDeTrading(t.planoAt ?? t.abiertoAt))).size : null,
+    etapa: desde && desde.numero + dias.filter((d) => d >= desde.dia && d < hasta).length,
+    seguidaDesdeElInicio: nueva, mejorCierreCentavos: mejorCierre, saldoDelDiaCentavos: dias.includes(hoy) ? saldoAlEmpezar : saldoActualCentavos,
     faltaConfirmar: programa.codigoEmpresa === 'FTMO' && !programa.producto ? 'plan' as const : pisoSeguro ? null : 'piso' as const,
   };
 }

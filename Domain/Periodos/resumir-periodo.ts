@@ -19,15 +19,11 @@ export type ResumenDelPeriodo = Readonly<{
   cuentasCompradas: number;
   cuentasQuemadas: number;
   pasesAFunded: number;
-  /** Lo realizado en el período: payouts y quemas, menos el arrastre heredado recuperado o perdido. */
+  /** Lo realizado en el período: payouts y cuentas que se cerraron. */
   gananciaRealizadaCentavos: number;
   /** Incluido en la ganancia: lo que cambió en meses ya cerrados. */
   ajusteDeCerradosCentavos: number;
-  arrastreRecuperadoCentavos: number;
-  arrastrePerdidoCentavos: number;
-  /** Arrastre heredado que todavía falta recuperar (a hoy, no al cierre del período). */
-  arrastrePendienteCentavos: number;
-  /** Resultado abierto de las cadenas vivas menos el arrastre pendiente (a hoy). */
+  /** Resultado abierto de las cadenas vivas (a hoy, no al cierre del período). */
   flotanteCentavos: number;
   comisionCentavos: number;
   comisionEtiqueta: string;
@@ -54,9 +50,8 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   payouts: readonly PayoutDecidido[];
   partida?: PuntoDePartida | null;
   acuerdos?: readonly Acuerdo[];
-  yaLasTenia?: ReadonlySet<string>;
   ajusteDeCerradosCentavos?: number;
-  realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
+  realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[] }>;
 }>): ResumenDelPeriodo {
   const { libro, cuentas, payouts, partida, realizado } = datos;
   const enPeriodo = libro.filter((m) => periodoDe(m.fecha) === periodo);
@@ -67,13 +62,11 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   const delPeriodo = payouts.filter((p) => periodoDe(p.at) === periodo);
   const confirmados = delPeriodo.filter((p) => p.confirmado);
   const eventos = (realizado?.eventos ?? []).filter((e) => periodoDe(e.fecha) === periodo);
-  const deTipo = (tipo: EventoRealizado['tipo']) => suma(eventos.filter((e) => e.tipo === tipo), (e) => -e.centavos);
   const ajuste = datos.ajusteDeCerradosCentavos ?? 0;
   const ganancia = suma(eventos, (e) => e.centavos) + ajuste;
   const acuerdo = acuerdoDe(datos.acuerdos ?? [], periodo);
   const comision = calcularComisionDeMesa(ganancia, acuerdo && 10_000 - acuerdo.traderBps);
   const reparto = repartirComision(ganancia, comision.centavos, acuerdo);
-  const pendiente = realizado?.arrastrePendienteCentavos ?? 0;
   return {
     periodo,
     saldoInicialBrokerCentavos: saldoInicial,
@@ -84,17 +77,14 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
     payoutsConfirmados: confirmados.length,
     payoutsConfirmadosCentavos: suma(confirmados, (p) => p.recibidoCentavos),
     payoutsPendientes: delPeriodo.filter((p) => !p.confirmado).length,
-    // Las vivas al punto de partida son heredadas, no compras.
+    // Las que ya tenía al punto de partida no son compras.
     cuentasCompradas: cuentas.filter((c) => c.programa.fase === 'Evaluation' && periodoDe(c.primeraVezAt) === periodo
-      && (!partida || c.primeraVezAt > partida.at) && !datos.yaLasTenia?.has(c.cuenta)).length,
+      && (!partida || c.primeraVezAt > partida.at) && !partida?.cuentas.some((d) => d.cuenta === c.cuenta)).length,
     cuentasQuemadas: cuentas.filter((c) => c.quemadaAt && periodoDe(c.quemadaAt) === periodo).length,
     pasesAFunded: cuentas.filter((c) => c.estado === 'paso_a_funded' && periodoDe(c.ultimaVezAt) === periodo).length,
     gananciaRealizadaCentavos: ganancia,
     ajusteDeCerradosCentavos: ajuste,
-    arrastreRecuperadoCentavos: deTipo('arrastre_recuperado'),
-    arrastrePerdidoCentavos: deTipo('arrastre_perdido'),
-    arrastrePendienteCentavos: pendiente,
-    flotanteCentavos: suma((realizado?.cadenas ?? []).filter((c) => !c.cerrada), (c) => c.acumuladoCentavos) - pendiente,
+    flotanteCentavos: suma((realizado?.cadenas ?? []).filter((c) => !c.cerrada), (c) => c.acumuladoCentavos),
     comisionCentavos: comision.centavos,
     comisionEtiqueta: comision.etiqueta,
     gananciaTraderCentavos: Math.max(ganancia, 0) - comision.centavos,

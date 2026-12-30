@@ -36,12 +36,12 @@ export function armarContabilidad(titular: Titular, identidades: ReadonlyMap<str
   const fechas = [...libro.map((m) => m.fecha), ...realizado.eventos.map((e) => e.fecha), ...flujos.map((f) => f.at), ...billeteras.lineas.map((l) => l.at)];
 
   return {
-    periodo, periodos: [...new Set([periodoDe(ahora), ...(ajuste.length ? [periodo] : []), ...fechas.map(periodoDe)])].sort().reverse(), cerrado: cerrados.has(periodo), partidaAt: estado.partida?.at ?? null, arrastreDePartidaCentavos: estado.partida?.arrastreHeredadoCentavos ?? 0,
+    periodo, periodos: [...new Set([periodoDe(ahora), ...(ajuste.length ? [periodo] : []), ...fechas.map(periodoDe)])].sort().reverse(), cerrado: cerrados.has(periodo), partidaAt: estado.partida?.at ?? null, arrastreDePartidaCentavos: (estado.partida?.cuentas ?? []).reduce((t, c) => t + c.arrastreCentavos, 0),
     ganancia: {
       realizadaCentavos: r.gananciaRealizadaCentavos, comisionCentavos: r.comisionCentavos, comisionEtiqueta: r.comisionEtiqueta, traderCentavos: r.gananciaTraderCentavos,
-      abiertoCentavos: r.flotanteCentavos, arrastreHeredadoCentavos: r.arrastrePendienteCentavos, cuentasSinPrecio: r.cuentasSinPrecio, payoutsPendientes: r.payoutsPendientes,
+      abiertoCentavos: r.flotanteCentavos, cuentasSinPrecio: r.cuentasSinPrecio, payoutsPendientes: r.payoutsPendientes,
       sinCuentasPropCentavos: libro.filter((m) => SIN_CUENTAS_PROP.has(m.tipo) && periodoDe(m.fecha) === periodo).reduce((t, m) => t + m.resultadoCentavos, 0),
-      eventos: [...ajuste, ...realizado.eventos.map((e) => ({ at: e.fecha, cuenta: e.cadena || null, identidad: e.cadena ? identidadDe(e.cadena) : null, tipo: e.tipo, centavos: e.centavos })).filter(delMes).reverse()],
+      eventos: [...ajuste, ...realizado.eventos.map((e) => ({ at: e.fecha, cuenta: e.cadena, identidad: identidadDe(e.cadena), tipo: e.tipo, centavos: e.centavos })).filter(delMes).reverse()],
     },
     plata: plataDelPeriodo(periodo, { billeteras, brokerQuieto: broker.fueraDelLibroCentavos,
       broker: { aperturaDelLibro: aperturaDelLibro(libro), inicial: r.saldoInicialBrokerCentavos, final: r.saldoFinalBrokerCentavos, trades: r.resultadoTradesCentavos } }),

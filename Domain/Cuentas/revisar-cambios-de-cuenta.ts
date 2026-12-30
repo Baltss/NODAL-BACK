@@ -20,12 +20,10 @@ export type CambioDeCuenta =
   | Readonly<{ tipo: 'quemada'; cuenta: string }>
   /** Una funded que la app no sabe de dónde salió: pasó de esta evaluación. */
   | Readonly<{ tipo: 'viene_de'; cuenta: string; evaluacion: string }>
-  /** Es de antes del punto de partida: su PC estaba apagada. No lleva precio. */
-  | Readonly<{ tipo: 'ya_la_tenia'; cuenta: string }>
   /** Vuelve atrás una de estas decisiones. */
   | Readonly<{ tipo: 'deshacer'; clave: string }>;
 
-const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'ya_la_tenia', 'indicar_cuenta_funded', 'payout_manual', 'paso_a_live']);
+const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'indicar_cuenta_funded', 'payout_manual', 'paso_a_live']);
 const enPantalla = (dia: string) => dia.split('-').reverse().join('/');
 const plata = (centavos: number) => `US$ ${(centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
 
@@ -55,7 +53,7 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
   const cuandoCuenta = (clave: string) => {
     const cuenta = cuentas.get(clave.slice(clave.indexOf(':') + 1));
     return clave.startsWith('payout:') ? payouts.get(clave)?.at ?? null
-      : clave.startsWith('precio:') || clave.startsWith('heredada:') ? cuenta?.primeraVezAt ?? null
+      : clave.startsWith('precio:') ? cuenta?.primeraVezAt ?? null
       : clave.startsWith('pase:') ? cuentas.get(datos.decisiones.find((d) => d.clave === clave)?.datos.funded ?? '')?.primeraVezAt ?? null
       : clave.startsWith('quema:') ? cuenta?.quemadaAt ?? cuenta?.ultimaVezAt ?? null
       : clave.startsWith('live:') ? cuenta?.pasoALiveAt ?? ahora.toISOString() : null;
@@ -120,10 +118,6 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
       clave = claves.quema(c.cuenta);
       if (!['viva', 'desaparecida'].includes(cuenta!.estado)) error = `${c.cuenta} ya está cerrada.`;
       nueva = { solucion: 'marcar_quemada', datos: {}, motivo: 'Marcada como quemada en Cuentas prop' };
-    } else if (c.tipo === 'ya_la_tenia') {
-      clave = claves.heredada(c.cuenta);
-      if (!datos.compradas.has(c.cuenta) && !datos.sinOrigen.has(c.cuenta)) error = `${c.cuenta} ya tiene su origen: viene de otra cuenta o ya estaba en tu punto de partida.`;
-      nueva = { solucion: 'ya_la_tenia', datos: {}, motivo: 'La tenía antes del punto de partida' };
     } else if (c.tipo === 'viene_de') {
       clave = claves.pase(c.evaluacion);
       const evaluacion = cuentas.get(c.evaluacion);
@@ -144,8 +138,6 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
     if (!error && anular.has(clave)) error = 'Hay dos cambios para lo mismo.';
     if (error) { errores.push(error); continue; }
     anular.add(clave);
-    // Si la tenía, el precio que se le había cargado ya está en el arrastre.
-    if (c.tipo === 'ya_la_tenia') anular.add(claves.precio(c.cuenta));
     if (c.tipo === 'paso_a_live') anular.add(claves.quema(c.cuenta));
     if (nueva) decisiones.push({ clave, ...nueva });
   }

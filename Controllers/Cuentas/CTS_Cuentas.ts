@@ -15,7 +15,7 @@ function leerCambio({ tipo, cuenta, clave, centavos, billetera, dia, recibidoCen
   if (tipo === 'plan') return texto(cuenta) && (plan === 'Growth' || plan === 'Pro') ? { tipo, cuenta, plan } : null;
   if (tipo === 'piso') return texto(cuenta) && entero(centavos) ? { tipo, cuenta, centavos } : null;
   if (tipo === 'viene_de') return texto(cuenta) && texto(evaluacion) ? { tipo, cuenta, evaluacion } : null;
-  if (tipo === 'quemada' || tipo === 'ya_la_tenia' || tipo === 'paso_a_live') return texto(cuenta) ? { tipo, cuenta } : null;
+  if (tipo === 'quemada' || tipo === 'paso_a_live') return texto(cuenta) ? { tipo, cuenta } : null;
   return null;
 }
 

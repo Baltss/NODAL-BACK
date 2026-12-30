@@ -31,7 +31,7 @@ try {
     console.log(`PERIODO ${r.periodo} | broker inicial ${pesos(r.saldoInicialBrokerCentavos)} + trades ${pesos(r.resultadoTradesCentavos)} + depósitos ${pesos(r.depositosCentavos)} ` +
       `+ retiros ${pesos(r.retirosCentavos)} = final ${pesos(r.saldoFinalBrokerCentavos)} (${cuadra ? 'CUADRA' : 'NO CUADRA'}) | payouts confirmados ${r.payoutsConfirmados} ` +
       `(${pesos(r.payoutsConfirmadosCentavos)}), pendientes ${r.payoutsPendientes} | compradas ${r.cuentasCompradas} (${r.cuentasSinPrecio} sin precio), quemadas ${r.cuentasQuemadas}, pases a funded ${r.pasesAFunded} ` +
-      `| ganancia realizada ${pesos(r.gananciaRealizadaCentavos)}, arrastre recuperado ${pesos(r.arrastreRecuperadoCentavos)} perdido ${pesos(r.arrastrePerdidoCentavos)} pendiente ${pesos(r.arrastrePendienteCentavos)}, ` +
+      `| ganancia realizada ${pesos(r.gananciaRealizadaCentavos)}, ` +
       `flotante ${pesos(r.flotanteCentavos)}, comisión ${pesos(r.comisionCentavos)} (${r.comisionEtiqueta}), trader ${pesos(r.gananciaTraderCentavos)}`);
   } else if (values.incidencias) {
     const { incidencias, payouts } = await estadoDelTitular(db(), rows[0].id);

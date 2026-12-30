@@ -1,5 +1,5 @@
 import type pg from 'pg';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, payoutsCargados, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, yaLasTenia, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, payoutsCargados, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { armarBilleteras, armarFlujos, type Billetera, type MovimientoCargado } from '../../Domain/Billeteras/armar-billeteras';
 import type { Acuerdo } from '../../Domain/Administracion/acuerdo';
 import { calcularGananciaRealizada } from '../../Domain/Contabilidad/ganancia-realizada';
@@ -16,7 +16,7 @@ import { acuerdosDeUsuario } from '../../Models/Administracion/MD_TB_Acuerdos';
 import { mesesCerrados } from '../../Models/Cierres/MD_TB_Cierres';
 import { decisionesVigentes } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { armarCoberturas } from '../Coberturas/SV_Coberturas';
-import { armarCuentasDelTitular } from '../Cuentas/SV_Cuentas';
+import { armarCuentasDelTitular, conCuentasAMano } from '../Cuentas/SV_Cuentas';
 import { datosDeNinja, type DatosDeNinja } from './SV_DatosDeNinja';
 
 /** Lo que no sale de Ninja ni de una decisión: las billeteras del trader, cómo se reparte su ganancia y los meses cerrados. */
@@ -47,13 +47,13 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
   const libro = partida ? armarLibro(coberturas, propsSinBroker, dinero).filter((m) => m.fecha > partida.at) : [];
   const payoutsDecididos = aplicarDecisionesALosPayouts(payouts, decisiones);
   const realizado = partida
-    ? calcularGananciaRealizada({ partida, cuentas, libro, payouts: payoutsDecididos, precios: preciosCargados(decisiones), yaLasTenia: yaLasTenia(decisiones) })
-    : { eventos: [], cadenas: [], arrastrePendienteCentavos: 0 };
+    ? calcularGananciaRealizada({ partida, cuentas, libro, payouts: payoutsDecididos, precios: preciosCargados(decisiones) })
+    : { eventos: [], cadenas: [] };
   const primeraVez = new Map(cuentas.map((c) => [c.cuenta, c.primeraVezAt]));
   const flujos = partida ? armarFlujos({ partidaAt: partida.at, libro, payouts: payoutsDecididos, decisiones, movimientos: contable.movimientos,
     compradas: new Map(realizado.cadenas.filter((c) => c.comprada).map((c) => [c.cuentas[0], primeraVez.get(c.cuentas[0])!])) }) : [];
   const conCadena = (cual: 'sinPrecio' | 'sinOrigen') => { const son = new Set(realizado.cadenas.filter((c) => c[cual]).map((c) => c.cuentas[0])); return cuentas.filter((c) => son.has(c.cuenta)); };
-  const enVivo = (periodo: string, ajusteDeCerradosCentavos = 0) => resumirPeriodo(periodo, { libro, cuentas, yaLasTenia: yaLasTenia(decisiones), payouts: payoutsDecididos, partida, realizado, acuerdos: contable.acuerdos, ajusteDeCerradosCentavos });
+  const enVivo = (periodo: string, ajusteDeCerradosCentavos = 0) => resumirPeriodo(periodo, { libro, cuentas, payouts: payoutsDecididos, partida, realizado, acuerdos: contable.acuerdos, ajusteDeCerradosCentavos });
   /** Un mes cerrado vale lo que se cerró, aunque el cálculo de hoy dé otra cosa. */
   const resumen = (periodo = periodoDe(ahora)) => {
     const cierre = contable.cierres.find((c) => c.periodo === periodo);
@@ -70,9 +70,10 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
 }
 
 /** Las decisiones se leen con `cliente`: dentro de una transacción, después de bloquear al titular. */
-export async function cargarTitular(cliente: pg.Pool | pg.PoolClient, usuarioId: string, datos: DatosDeNinja, ahora = new Date()) {
+export async function cargarTitular(cliente: pg.Pool | pg.PoolClient, usuarioId: string, deNinja: DatosDeNinja, ahora = new Date()) {
   // De a una: dentro de una transacción hay una sola conexión.
   const decisiones = await decisionesVigentes(cliente, usuarioId);
+  const datos = { ...deNinja, vistas: conCuentasAMano(deNinja.vistas, decisiones) };
   const contable = { billeteras: await billeterasDeUsuario(cliente, usuarioId), movimientos: await movimientosDeUsuario(cliente, usuarioId), acuerdos: await acuerdosDeUsuario(cliente, usuarioId), cierres: await mesesCerrados(cliente, usuarioId) };
   return { ...datos, decisiones, contable, estado: armarEstadoDelTitular(datos, decisiones, ahora, contable) };
 }

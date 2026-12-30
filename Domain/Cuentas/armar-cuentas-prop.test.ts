@@ -92,7 +92,7 @@ describe('armarCuentasProp: tamaño, plan y piso confirmado', () => {
   const FTMO: ProgramaDeCuenta = { codigoEmpresa: 'FTMO', producto: null, fase: 'Evaluation', tamanoCentavos: null };
 
   it('una Lucid de 25K se reconoce por su saldo y no se quema en el primer trade', () => {
-    expect(armar(LUCID_EVAL, [trade(C, '2026-12-02', 25_000, 24_600, 24_500)], 25_000)).toMatchObject({ saldoInicialCentavos: 2_500_000, estado: 'viva', pisoCentavos: 2_400_000, faltaConfirmar: null, diasOperados: 1 });
+    expect(armar(LUCID_EVAL, [trade(C, '2026-12-02', 25_000, 24_600, 24_500)], 25_000)).toMatchObject({ saldoInicialCentavos: 2_500_000, estado: 'viva', pisoCentavos: 2_400_000, faltaConfirmar: null, etapa: 2, seguidaDesdeElInicio: true });
     expect(armar(LUCID_EVAL, [trade(C, '2026-12-02', 25_000, 23_990, 23_980)], 25_000).estado).toBe('quemada');
   });
 
@@ -100,7 +100,7 @@ describe('armarCuentasProp: tamaño, plan y piso confirmado', () => {
     // Cerró en 51.503 el 07/12, antes de que la app la siguiera: su piso real era 49.503.
     const quema = trade(C, '2026-12-09', 50_304.5, 49_410.5, 49_400);
     const vida = armar(LUCID_EVAL, [quema], 50_304.5);
-    expect(vida).toMatchObject({ estado: 'viva', faltaConfirmar: 'piso', diasOperados: null });
+    expect(vida).toMatchObject({ estado: 'viva', faltaConfirmar: 'piso', etapa: null });
     const piso = { at: '2026-12-08T15:00:00Z', centavos: 4_950_300 };
     expect(armar(LUCID_EVAL, [quema], 50_304.5, { piso })).toMatchObject({ estado: 'quemada', faltaConfirmar: null });
     // Lo confirmado vale desde ese día: no quema trades anteriores.

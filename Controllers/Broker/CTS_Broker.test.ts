@@ -35,7 +35,7 @@ describe.skipIf(!url)('Broker por HTTP', () => {
     await db().query(`insert into usuarios (id, email, nombre, rol, estado) values ('${U}', 't@x', 'T', 'trader', 'activo')`);
     await insertarSesion(db(), hashSecreto('prueba'), U, '2100-01-01');
     await db().query(`insert into conectores (id, usuario_id) values ('${PC}', '${U}')`);
-    await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ('${U}', 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-11-01T03:00:00.000Z","arrastreHeredadoCentavos":0}', 'x', '${U}')`);
+    await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ('${U}', 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-11-01T03:00:00.000Z"}', 'x', '${U}')`);
     // Un segundo broker que todavía no operó: solo aparece en el inventario.
     await insertarInventarios(db(), [{ conector_id: PC, event_id: 'i1', observado_at: '2026-12-10T12:00:00.000Z', cuentas: [{ accountName: B2, connectionName: 'Live', cashValue: 2_400 }] }]);
     await insertarEventos(db(), [

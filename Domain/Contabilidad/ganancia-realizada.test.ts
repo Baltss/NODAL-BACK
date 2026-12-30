@@ -3,7 +3,8 @@ import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
 import { calcularComisionDeMesa, calcularGananciaRealizada } from './ganancia-realizada';
 
-const PARTIDA = { at: '2026-12-01T12:00:00Z', arrastreHeredadoCentavos: 0 };
+const PARTIDA = { at: '2026-12-01T12:00:00Z', cuentas: [] };
+const con = (...cuentas: [string, number][]) => ({ at: PARTIDA.at, cuentas: cuentas.map(([cuenta, arrastreCentavos]) => ({ cuenta, arrastreCentavos, at: PARTIDA.at, etapa: 2, pisoCentavos: 4_800_000 })) });
 const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}) =>
   ({ cuenta, programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Evaluation', tamanoCentavos: 5_000_000 }, primeraVezAt: '2026-12-02T12:00:00Z', ultimaVezAt: '2026-12-20T12:00:00Z', estado: 'viva', quemadaAt: null, vieneDe: null, pasoA: null, ...v }) as unknown as VidaDeCuenta;
 const linea = (fecha: string, cuenta: string, centavos: number) =>
@@ -59,13 +60,13 @@ describe('calcularGananciaRealizada', () => {
     expect(r.cadenas.map((c) => [c.cuentas[0], c.heredada, c.sinPrecio])).toEqual([['N', false, true], ['H', true, false]]);
   });
 
-  it('una que ya tenía y se vio después (PC apagada) es heredada: sin precio, y su ganancia recupera el arrastre', () => {
+  it('una que ya tenía empieza con su flotante en contra y sin precio, aunque se haya visto después (PC apagada)', () => {
     const cuentas = [vida('T', { estado: 'quemada', quemadaAt: '2026-12-05T16:00:00Z' })];
-    const datos = { partida: { at: PARTIDA.at, arrastreHeredadoCentavos: 300_000 }, cuentas, libro: [linea('2026-12-05T16:00:00Z', 'T', 120_000)], payouts: [], precios: sin({ T: 13_510 }) };
-    const total = (r: ReturnType<typeof calcularGananciaRealizada>) => r.eventos.reduce((t, e) => t + e.centavos, 0);
-    expect(total(calcularGananciaRealizada({ ...datos, yaLasTenia: new Set(['T']) }))).toBe(120_000 - 300_000);
-    expect(calcularGananciaRealizada({ ...datos, yaLasTenia: new Set(['T']) }).eventos).toContainEqual({ fecha: '2026-12-05T16:00:00Z', cadena: 'T', tipo: 'arrastre_recuperado', centavos: -120_000 });
-    expect(calcularGananciaRealizada(datos).cadenas[0].heredada).toBe(false);
+    const datos = { cuentas, libro: [linea('2026-12-05T16:00:00Z', 'T', 120_000)], payouts: [], precios: sin({ T: 13_510 }) };
+    const r = calcularGananciaRealizada({ ...datos, partida: con(['T', 300_000]) });
+    expect(r.eventos).toEqual([{ fecha: '2026-12-05T16:00:00Z', cadena: 'T', tipo: 'quema', centavos: -180_000 }]);
+    expect(r.cadenas[0]).toMatchObject({ heredada: true, comprada: false, sinPrecio: false });
+    expect(calcularGananciaRealizada({ ...datos, partida: PARTIDA }).eventos[0].centavos).toBe(120_000 - 13_510);
   });
 
   it('pasar a Live cierra la cuenta sin quemarla; un payout que llega el mes siguiente cuenta entero en su mes', () => {
@@ -80,32 +81,20 @@ describe('calcularGananciaRealizada', () => {
   it('una funded no se compra: aunque se le haya cargado un precio no cuenta, y falta decir de dónde viene', () => {
     const funded = vida('F', { programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded', tamanoCentavos: 5_000_000 } });
     expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: new Map([['F', 13_415]]) }).cadenas[0]).toMatchObject({ comprada: false, sinPrecio: false, sinOrigen: true, heredada: false, acumuladoCentavos: 0 });
-    expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: sin(), yaLasTenia: new Set(['F']) }).cadenas[0]).toMatchObject({ sinOrigen: false, heredada: true });
+    expect(calcularGananciaRealizada({ partida: con(['F', 0]), cuentas: [funded], libro: [], payouts: [], precios: sin() }).cadenas[0]).toMatchObject({ sinOrigen: false, heredada: true });
   });
 
-  it('lo realizado por heredadas recupera primero el arrastre heredado; al cerrarse la última heredada, el resto se pierde', () => {
-    const partida = { at: PARTIDA.at, arrastreHeredadoCentavos: 300_000 };
-    const cuentas = [
-      vida('H1', { primeraVezAt: '2026-11-20T12:00:00Z', estado: 'quemada', quemadaAt: '2026-12-05T16:00:00Z' }),
-      vida('H2', { primeraVezAt: '2026-11-20T12:00:00Z', estado: 'quemada', quemadaAt: '2026-12-09T16:00:00Z' }),
-      vida('N', { estado: 'quemada', quemadaAt: '2026-12-06T16:00:00Z' }),
-    ];
-    const libro = [linea('2026-12-05T16:00:00Z', 'H1', 120_000), linea('2026-12-06T16:00:00Z', 'N', 500_000), linea('2026-12-09T16:00:00Z', 'H2', -10_000)];
-    const r = calcularGananciaRealizada({ partida, cuentas, libro, payouts: [], precios: sin({ N: 0 }) });
-    expect(r.eventos.filter((e) => e.tipo.startsWith('arrastre'))).toEqual([
-      { fecha: '2026-12-05T16:00:00Z', cadena: 'H1', tipo: 'arrastre_recuperado', centavos: -120_000 },
-      { fecha: '2026-12-09T16:00:00Z', cadena: '', tipo: 'arrastre_perdido', centavos: -180_000 },
-    ]);
-    // Lo de una cuenta comprada después (N) no recupera arrastre heredado.
-    expect(r.eventos.reduce((t, e) => t + e.centavos, 0)).toBe(120_000 + 500_000 - 10_000 - 300_000);
-    expect(r.arrastrePendienteCentavos).toBe(0);
+  it('cada cuenta recupera solo su flotante; lo que gana una no paga el de otra', () => {
+    const cuentas = [vida('A', { programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded', tamanoCentavos: 5_000_000 } }), vida('B')];
+    const r = calcularGananciaRealizada({ partida: con(['A', 50_000], ['B', 400_000]), cuentas, libro: [], payouts: [pago('A', '2026-12-10T13:00:00Z', 180_000)], precios: sin() });
+    expect(r.eventos).toEqual([{ fecha: '2026-12-10T13:00:00Z', cadena: 'A', tipo: 'payout', centavos: 130_000 }]);
+    expect(r.cadenas.map((c) => [c.cuentas[0], c.acumuladoCentavos])).toEqual([['A', 0], ['B', -400_000]]);
   });
 
-  it('mientras quede una heredada viva, el arrastre no recuperado queda pendiente', () => {
-    const partida = { at: PARTIDA.at, arrastreHeredadoCentavos: 300_000 };
-    const r = calcularGananciaRealizada({ partida, cuentas: [vida('H', { primeraVezAt: '2026-11-20T12:00:00Z' })], libro: [], payouts: [], precios: sin() });
-    expect(r.eventos).toEqual([]);
-    expect(r.arrastrePendienteCentavos).toBe(300_000);
+  it('una evaluación que ya tenía y pasa a Funded lleva su flotante a la Funded', () => {
+    const cuentas = [vida('E', { estado: 'paso_a_funded', pasoA: 'F', primeraVezAt: '2026-11-20T12:00:00Z' }), vida('F', { vieneDe: 'E', primeraVezAt: '2026-12-05T12:00:00Z' })];
+    const r = calcularGananciaRealizada({ partida: con(['E', 40_000]), cuentas, libro: [linea('2026-12-06T15:00:00Z', 'F', -10_000)], payouts: [], precios: sin() });
+    expect(r.cadenas).toMatchObject([{ cuentas: ['E', 'F'], heredada: true, sinOrigen: false, acumuladoCentavos: -50_000 }]);
   });
 });
 

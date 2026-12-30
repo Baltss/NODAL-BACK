@@ -73,34 +73,60 @@ describe.skipIf(!url)('Un trader nuevo: identidades, instalador y punto de parti
   });
 
   it('el punto de partida espera al broker, guarda todo junto y se hace una sola vez', async () => {
-    const partida = { arrastreCentavos: 250_000, billeteras: [{ nombre: 'Metamask', saldoCentavos: 155_472 }] };
+    const alanis = { cuenta: 'LFE05098109210050', arrastreCentavos: 250_000, etapa: 1, pisoCentavos: null, plan: null, aMano: null };
+    const partida = { cuentas: [alanis], billeteras: [{ nombre: 'Metamask', saldoCentavos: 155_472 }] };
     expect(await pedir('/punto-de-partida', partida)).toMatchObject({ status: 422, code: 'CAMBIO_INVALIDO' });
     await instalar(await codigoPara(null), [['2234971', 10_000]]);
-    expect(await pedir('/punto-de-partida')).toMatchObject({ partidaAt: null, brokerCentavos: 1_000_000, broker: [{ cuenta: '2234971' }], cuentas: [{ cuenta: 'LFE05098109210050', identidad: { nombre: 'Alanis Santana' } }] });
+    expect(await pedir('/punto-de-partida')).toMatchObject({ partidaAt: null, brokerCentavos: 1_000_000, broker: [{ cuenta: '2234971' }], cuentas: [{ cuenta: 'LFE05098109210050', identidad: { nombre: 'Alanis Santana' }, etapa: 1, puedeSerPrimera: true, sePuedeQuitar: false, planes: [{ plan: null, exactos: { 1: 4_800_000, 2: 4_800_000 }, otras: null }] }] });
+    expect(await pedir('/punto-de-partida', { ...partida, cuentas: [] })).toMatchObject({ status: 422, mensaje: expect.stringMatching(/Falta completar/) });
     const repetida = { ...partida, billeteras: [...partida.billeteras, { nombre: 'metamask', saldoCentavos: 0 }] };
     expect(await pedir('/punto-de-partida', repetida)).toMatchObject({ status: 422, mensaje: 'Ya tenés una billetera metamask.' });
     expect((await pedir('/punto-de-partida')).partidaAt).toBeNull();
     expect(await pedir('/punto-de-partida', partida)).toMatchObject({ status: 201 });
     expect(await pedir('/punto-de-partida', partida)).toMatchObject({ status: 422, mensaje: 'Ya hiciste tu punto de partida.' });
     const periodo = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date()).slice(0, 7);
-    expect(await pedir(`/contabilidad?periodo=${periodo}`)).toMatchObject({ arrastreDePartidaCentavos: 250_000, billeteras: [{ nombre: 'Metamask', saldoCentavos: 155_472 }], plata: { final: 1_155_472, capital: 1_155_472 }, ganancia: { realizadaCentavos: 0, arrastreHeredadoCentavos: 250_000 } });
-    expect(await pedir('/punto-de-partida/arrastre', { arrastreCentavos: 300_000 })).toMatchObject({ status: 200 });
+    expect(await pedir(`/contabilidad?periodo=${periodo}`)).toMatchObject({ arrastreDePartidaCentavos: 250_000, billeteras: [{ nombre: 'Metamask', saldoCentavos: 155_472 }], plata: { final: 1_155_472, capital: 1_155_472 }, ganancia: { realizadaCentavos: 0, abiertoCentavos: -250_000 } });
+    expect(await pedir('/punto-de-partida/cuentas', { cuentas: [{ ...alanis, arrastreCentavos: 300_000 }] })).toMatchObject({ status: 200 });
     expect((await pedir(`/contabilidad?periodo=${periodo}`)).arrastreDePartidaCentavos).toBe(300_000);
-    for (const malo of [{}, { arrastreCentavos: 1.5, billeteras: [] }, { arrastreCentavos: 1, billeteras: [{ nombre: '', saldoCentavos: 1 }] }, { arrastreCentavos: 1, billeteras: [null] }]) expect((await pedir('/punto-de-partida', malo)).code).toBe('PEDIDO_INVALIDO');
+    for (const malo of [{}, { cuentas: [{ ...alanis, arrastreCentavos: 1.5 }], billeteras: [] }, { cuentas: [{ ...alanis, aMano: { saldoCentavos: 0, identidad: null } }], billeteras: [] }, { cuentas: [], billeteras: [{ nombre: '', saldoCentavos: 1 }] }, { cuentas: [null], billeteras: [] }]) expect((await pedir('/punto-de-partida', malo)).code).toBe('PEDIDO_INVALIDO');
   });
 
-  it('una cuenta que ya tenía y apareció después no pide precio', async () => {
+  it('una cuenta que ya tenía y apareció después se suma al punto de partida, no pide precio y se puede quitar', async () => {
     await instalar(await codigoPara(null), [['2234971', 10_000], ['LFE05098109210051', 50_700]]);
     const ver = async () => (await pedir('/cuentas')).cuentas.find((c: { cuenta: string }) => c.cuenta.endsWith('051'));
-    expect(await ver()).toMatchObject({ faltaPrecio: true, llevaPrecio: true, yaLaTenia: null });
-    expect(await pedir('/cuentas/cambios', { cambios: [{ tipo: 'ya_la_tenia', cuenta: 'LFE05098109210051' }] })).toMatchObject({ status: 200 });
-    expect(await ver()).toMatchObject({ faltaPrecio: false, llevaPrecio: false, yaLaTenia: 'heredada:LFE05098109210051' });
-    await pedir('/cuentas/cambios', { cambios: [{ tipo: 'deshacer', clave: 'heredada:LFE05098109210051' }] });
+    const declaradas = async () => (await pedir('/punto-de-partida')).cuentas.map((c: { cuenta: string; etapa: number; arrastreCentavos: number }) => ({ cuenta: c.cuenta, arrastreCentavos: c.arrastreCentavos, etapa: c.etapa, pisoCentavos: null, plan: null, aMano: null }));
+    expect(await ver()).toMatchObject({ faltaPrecio: true, llevaPrecio: true, faltaConfirmar: 'piso' });
+    expect((await pedir('/punto-de-partida')).candidatas).toMatchObject([{ cuenta: 'LFE05098109210051', arrastreCentavos: null, sePuedeQuitar: true }]);
+    const previas = await declaradas();
+    expect(await pedir('/punto-de-partida/cuentas', { cuentas: [...previas, { ...previas[0], cuenta: 'LFE05098109210051', arrastreCentavos: 40_000, etapa: 2 }] })).toMatchObject({ status: 200 });
+    expect(await ver()).toMatchObject({ faltaPrecio: false, llevaPrecio: false, faltaConfirmar: null, etapa: 2, pisoCentavos: 4_870_000, arrastreCentavos: -40_000 });
+    await pedir('/punto-de-partida/cuentas', { cuentas: previas });
     expect(await ver()).toMatchObject({ faltaPrecio: true });
   });
 
+  it('una cuenta con la PC apagada se agrega a mano; cuando Ninja la muestra, es la misma', async () => {
+    const alanis = (await personas())[1].identidad.id;
+    const buscar = (numero: string, saldo = 5_030_000, identidad = alanis) => pedir(`/punto-de-partida/cuenta?numero=${numero}&saldo=${saldo}&identidad=${identidad}`);
+    expect(await buscar('lff05098109210060')).toMatchObject({ status: 200, cuenta: { cuenta: 'LFF05098109210060', fase: 'Funded', seVe: false, identidad: { nombre: 'Alanis Santana' }, planes: [{ exactos: { 2: 4_830_000 }, otras: null }] } });
+    expect(await buscar('XYZ1')).toMatchObject({ status: 422, mensaje: expect.stringMatching(/no reconoce XYZ1/) });
+    expect(await buscar('LFF05098109210060', 0)).toMatchObject({ status: 422 });
+    expect(await buscar('LFF05098109210060', 1, U)).toMatchObject({ status: 422, mensaje: expect.stringMatching(/identidad/) });
+    const { cuentas } = await pedir('/punto-de-partida');
+    const previas = cuentas.map((c: { cuenta: string; etapa: number; arrastreCentavos: number }) => ({ cuenta: c.cuenta, arrastreCentavos: c.arrastreCentavos, etapa: c.etapa, pisoCentavos: null, plan: null, aMano: null }));
+    const nueva = { cuenta: 'LFF05098109210060', arrastreCentavos: 95_830, etapa: 5, pisoCentavos: 4_950_000, plan: null, aMano: { saldoCentavos: 5_030_000, identidad: alanis } };
+    expect(await pedir('/punto-de-partida/cuentas', { cuentas: [...previas, { ...nueva, aMano: { ...nueva.aMano, identidad: U } }] })).toMatchObject({ status: 422 });
+    expect(await pedir('/punto-de-partida/cuentas', { cuentas: [...previas, nueva] })).toMatchObject({ status: 200 });
+    const ver = async () => (await pedir('/cuentas')).cuentas.find((c: { cuenta: string }) => c.cuenta.endsWith('060'));
+    const esperada = { estado: 'viva', identidad: { nombre: 'Alanis Santana' }, etapa: 5, pisoCentavos: 4_950_000, faltaConfirmar: null, sinOrigen: false, arrastreCentavos: -95_830 };
+    expect(await ver()).toMatchObject({ ...esperada, saldoCentavos: 5_030_000 });
+    await instalar(await codigoPara(alanis), [['LFE05098109210050', 50_000], ['LFF05098109210060', 50_310]]);
+    expect(await ver()).toMatchObject({ ...esperada, saldoCentavos: 5_031_000 });
+    expect((await pedir('/punto-de-partida')).cuentas.find((c: { cuenta: string }) => c.cuenta.endsWith('060'))).toMatchObject({ seVe: true, sePuedeQuitar: true });
+    await pedir('/punto-de-partida/cuentas', { cuentas: previas });
+  });
+
   it('una identidad con cuentas vivas no se elimina; al eliminarla, su PC y sus enlaces dejan de servir', async () => {
-    expect(await cambiar({ tipo: 'eliminar', identidad: (await personas())[1].identidad.id })).toMatchObject({ status: 422, mensaje: 'Alanis Santana todavía tiene 1 cuenta viva. Decí qué pasó con ella en Cuentas prop.' });
+    expect(await cambiar({ tipo: 'eliminar', identidad: (await personas())[1].identidad.id })).toMatchObject({ status: 422, mensaje: 'Alanis Santana todavía tiene 2 cuentas vivas. Decí qué pasó con ellas en Cuentas prop.' });
     await cambiar({ tipo: 'crear', nombre: 'Jesús' });
     const { id } = (await personas())[2].identidad;
     const h = await instalar(await codigoPara(id), []);

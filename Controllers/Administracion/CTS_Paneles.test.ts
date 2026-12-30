@@ -33,7 +33,7 @@ describe.skipIf(!url)('Paneles por HTTP', () => {
     for (const [u, nombre, rol] of [[MASTER, 'master', 'master'], [ALFRED, 'alfred', 'trader'], [JUANA, 'juana', 'trader'], [JAVIER, 'javier', 'trader'], [AJENO, 'ajeno', 'trader']]) {
       await db().query('insert into usuarios (id, email, nombre, rol, estado) values ($1, $2, $3, $4, $5)', [u, `${nombre}@x`, nombre, rol, 'activo']);
       await insertarSesion(db(), hashSecreto(nombre), u, '2100-01-01');
-      await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ($1, 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-12-01T03:00:00.000Z","arrastreHeredadoCentavos":0}', 'x', $1)`, [u]);
+      await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ($1, 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-12-01T03:00:00.000Z"}', 'x', $1)`, [u]);
     }
     await db().query(`update sesiones set segundo_factor_at = now() where usuario_id = $1`, [MASTER]);
     const { rows: [norte] } = await db().query(`insert into salas (nombre, admin_id) values ('Norte', $1) returning id`, [ALFRED]);
@@ -104,7 +104,7 @@ describe.skipIf(!url)('Paneles por HTTP', () => {
     const suya = await pedir('javier', '/contabilidad?periodo=2026-12');
     expect(await pedir('master', '/contabilidad?periodo=2026-12', { ver: JAVIER })).toEqual(suya);
     for (const ruta of ['/inicio', '/operaciones', '/cuentas', '/broker', '/identidades', '/punto-de-partida', '/mimical']) expect((await pedir('master', ruta, { ver: JAVIER })).status).toBe(200);
-    for (const ruta of ['/contabilidad/cambios', '/operaciones/cambios', '/cuentas/cambios', '/broker/cambios', '/identidades/cambios', '/punto-de-partida', '/punto-de-partida/arrastre', '/instalador', '/mimical'])
+    for (const ruta of ['/contabilidad/cambios', '/operaciones/cambios', '/cuentas/cambios', '/broker/cambios', '/identidades/cambios', '/punto-de-partida', '/punto-de-partida/cuentas', '/instalador', '/mimical'])
       expect(await pedir('master', ruta, { ver: JAVIER, body: { cambios: [] } })).toMatchObject({ status: 403, code: 'SOLO_LECTURA' });
     // Ni un trader ni un admin de sala pueden hacerlo, ni con la dirección a mano.
     for (const quien of ['ajeno', 'juana', 'alfred']) expect(await pedir(quien, '/contabilidad', { ver: JAVIER })).toMatchObject({ status: 403, code: 'SIN_PERMISO' });

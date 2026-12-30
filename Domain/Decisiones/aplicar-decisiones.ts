@@ -2,7 +2,7 @@ import type { Confirmado } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
 import type { DineroDecidido, MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
 import type { LineaDelLibro } from '../Libro/repartir-resultado';
-import type { PuntoDePartida } from '../Contabilidad/ganancia-realizada';
+import type { CuentaDeclarada, PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import { claves } from '../Incidencias/claves';
 import type { PayoutDecidido, PropuestaDePayout } from '../Payouts/detectar-payouts';
 
@@ -42,7 +42,8 @@ export type Decision = Readonly<{
     pisoCentavos?: number;
     /** confirmar_punto_de_partida y confirmar_piso: el momento lo pone el servidor, no el cliente. confirmar_payout: cuándo llegó la plata. paso_a_live: cuándo lo marcó. */
     at?: string;
-    arrastreHeredadoCentavos?: number;
+    /** confirmar_punto_de_partida: las cuentas prop que ya tenía. */
+    declaradas?: readonly CuentaDeclarada[];
   }>;
   motivo: string;
 }>;
@@ -71,12 +72,14 @@ export function tiposConfirmados(decisiones: readonly Decision[]): ReadonlyMap<s
 
 /** Lo que el trader confirmó de cada cuenta: su plan, su piso, a qué Funded pasó, que se quemó o que cobró un payout. */
 export function confirmadoDeCadaCuenta(decisiones: readonly Decision[]): ReadonlyMap<string, Confirmado> {
-  const por = new Map<string, Confirmado>();
+  const por = new Map<string, Confirmado>((puntoDePartida(decisiones)?.cuentas ?? []).map((c) => [c.cuenta, { ...(c.plan && { plan: c.plan }), ...(c.etapa !== null && { etapa: { at: c.at, numero: c.etapa } }), ...(c.pisoCentavos !== null && { piso: { at: c.at, centavos: c.pisoCentavos } }) }]));
   for (const { solucion, clave, datos } of decisiones) {
     const v: Confirmado | null = solucion === 'confirmar_plan' ? { plan: datos.plan } : solucion === 'confirmar_piso' ? { piso: { at: datos.at!, centavos: datos.pisoCentavos! } }
       : solucion === 'indicar_cuenta_funded' ? { pasoA: datos.funded } : solucion === 'marcar_quemada' ? { quemada: true } : solucion === 'paso_a_live' ? { pasoALiveAt: datos.at } : solucion === 'confirmar_payout' || solucion === 'payout_manual' ? { primerPayoutAt: clave.slice(clave.indexOf('@') + 1) } : null;
     const cuenta = clave.slice(clave.indexOf(':') + 1).split('@')[0];
     const previo = por.get(cuenta);
+    // Vale el último piso que dijo, en el punto de partida o después.
+    if (v?.piso && previo?.piso && previo.piso.at > v.piso.at) continue;
     if (v) por.set(cuenta, { ...previo, ...v, ...(previo?.primerPayoutAt && v.primerPayoutAt && previo.primerPayoutAt < v.primerPayoutAt ? { primerPayoutAt: previo.primerPayoutAt } : {}) });
   }
   return por;
@@ -101,12 +104,8 @@ export const payoutsCargados = (decisiones: readonly Decision[]): PropuestaDePay
 /** El punto de partida del titular, si ya lo hizo. */
 export function puntoDePartida(decisiones: readonly Decision[]): PuntoDePartida | null {
   const d = decisiones.find((x) => x.solucion === 'confirmar_punto_de_partida');
-  return d ? { at: d.datos.at!, arrastreHeredadoCentavos: d.datos.arrastreHeredadoCentavos! } : null;
+  return d ? { at: d.datos.at!, cuentas: d.datos.declaradas ?? [] } : null;
 }
-
-/** Cuentas que el trader ya tenía al hacer su punto de partida, aunque se vieron después. */
-export const yaLasTenia = (decisiones: readonly Decision[]): ReadonlySet<string> =>
-  new Set(decisiones.filter((d) => d.solucion === 'ya_la_tenia').map((d) => d.clave.replace(/^heredada:/, '')));
 
 /** Precio de compra cargado por cuenta. */
 export function preciosCargados(decisiones: readonly Decision[]): ReadonlyMap<string, number> {
