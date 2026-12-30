@@ -18,12 +18,14 @@ export type CambioDeCuenta =
   | Readonly<{ tipo: 'plan'; cuenta: string; plan: 'Growth' | 'Pro' }>
   | Readonly<{ tipo: 'piso'; cuenta: string; centavos: number }>
   | Readonly<{ tipo: 'quemada'; cuenta: string }>
+  /** Una funded que la app no sabe de dónde salió: pasó de esta evaluación. */
+  | Readonly<{ tipo: 'viene_de'; cuenta: string; evaluacion: string }>
   /** Es de antes del punto de partida: su PC estaba apagada. No lleva precio. */
   | Readonly<{ tipo: 'ya_la_tenia'; cuenta: string }>
   /** Vuelve atrás una de estas decisiones. */
   | Readonly<{ tipo: 'deshacer'; clave: string }>;
 
-const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'ya_la_tenia', 'payout_manual', 'paso_a_live']);
+const DE_CUENTAS = new Set<Decision['solucion']>(['cargar_precio', 'confirmar_payout', 'no_es_payout', 'confirmar_plan', 'confirmar_piso', 'marcar_quemada', 'ya_la_tenia', 'indicar_cuenta_funded', 'payout_manual', 'paso_a_live']);
 const enPantalla = (dia: string) => dia.split('-').reverse().join('/');
 const plata = (centavos: number) => `US$ ${(centavos / 100).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`;
 
@@ -37,6 +39,8 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
   payouts: readonly PropuestaDePayout[];
   /** Compradas después del punto de partida: las que llevan precio. */
   compradas: ReadonlySet<string>;
+  /** Funded que aparecieron después sin evaluación conocida. */
+  sinOrigen: ReadonlySet<string>;
   decisiones: readonly Decision[];
   billeteras: readonly Billetera[];
   partidaAt: string | null;
@@ -52,6 +56,7 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
     const cuenta = cuentas.get(clave.slice(clave.indexOf(':') + 1));
     return clave.startsWith('payout:') ? payouts.get(clave)?.at ?? null
       : clave.startsWith('precio:') || clave.startsWith('heredada:') ? cuenta?.primeraVezAt ?? null
+      : clave.startsWith('pase:') ? cuentas.get(datos.decisiones.find((d) => d.clave === clave)?.datos.funded ?? '')?.primeraVezAt ?? null
       : clave.startsWith('quema:') ? cuenta?.quemadaAt ?? cuenta?.ultimaVezAt ?? null
       : clave.startsWith('live:') ? cuenta?.pasoALiveAt ?? ahora.toISOString() : null;
   };
@@ -117,8 +122,18 @@ export function revisarCambiosDeCuenta(cambios: readonly CambioDeCuenta[], datos
       nueva = { solucion: 'marcar_quemada', datos: {}, motivo: 'Marcada como quemada en Cuentas prop' };
     } else if (c.tipo === 'ya_la_tenia') {
       clave = claves.heredada(c.cuenta);
-      if (!datos.compradas.has(c.cuenta)) error = `${c.cuenta} no figura como comprada.`;
+      if (!datos.compradas.has(c.cuenta) && !datos.sinOrigen.has(c.cuenta)) error = `${c.cuenta} ya tiene su origen: viene de otra cuenta o ya estaba en tu punto de partida.`;
       nueva = { solucion: 'ya_la_tenia', datos: {}, motivo: 'La tenía antes del punto de partida' };
+    } else if (c.tipo === 'viene_de') {
+      clave = claves.pase(c.evaluacion);
+      const evaluacion = cuentas.get(c.evaluacion);
+      if (!datos.sinOrigen.has(c.cuenta)) error = `${c.cuenta} ya tiene su origen: viene de otra cuenta o ya estaba en tu punto de partida.`;
+      else if (evaluacion?.programa.fase !== 'Evaluation' || evaluacion.programa.codigoEmpresa !== cuenta!.programa.codigoEmpresa) error = `${c.evaluacion} no es una evaluación tuya de la misma firma.`;
+      else if (evaluacion.pasoA) error = `${c.evaluacion} ya figura como pasada a ${evaluacion.pasoA}.`;
+      else if (evaluacion.estado === 'quemada') error = `${c.evaluacion} figura como quemada.`;
+      else if (evaluacion.primeraVezAt > cuenta!.primeraVezAt) error = `${c.evaluacion} apareció después que ${c.cuenta}.`;
+      else if (datos.periodosCerrados.has(periodoDe(cuenta!.primeraVezAt))) error = `El período ${periodoDe(cuenta!.primeraVezAt)} ya está cerrado: no se modifica.`;
+      nueva = { solucion: 'indicar_cuenta_funded', datos: { funded: c.cuenta }, motivo: 'Evaluación indicada en Cuentas prop' };
     } else {
       clave = c.clave;
       if (!datos.decisiones.some((d) => d.clave === clave && DE_CUENTAS.has(d.solucion))) error = 'Ese cambio ya se deshizo. Actualizá la página.';

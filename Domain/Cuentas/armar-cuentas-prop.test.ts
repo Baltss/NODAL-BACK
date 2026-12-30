@@ -60,6 +60,16 @@ describe('armarCuentasProp: pase a Funded', () => {
     expect(vidas.find((v) => v.cuenta === 'LFF05096653910031')?.vieneDe).toBeNull();
   });
 
+  it('el pase que indica el trader manda sobre el que hubiera armado la app', () => {
+    const [E, F1, F2] = ['LFE05098109210055', 'LFF05098109210021', 'LFF05096653910031'];
+    const vistas = [vista(E, '2026-12-16T12:00:00Z'), vista(E, '2026-12-16T20:00:00Z', 53_200), vista(F2, '2026-12-17T11:00:00Z'), vista(F1, '2026-12-17T12:00:00Z')];
+    const de = (c: string) => armarCuentasProp(cuentas, trades, vistas, new Map([[E, { pasoA: F2 }]])).find((v) => v.cuenta === c)!;
+    expect(de(E)).toMatchObject({ estado: 'paso_a_funded', pasoA: F2 });
+    expect([de(F2).vieneDe, de(F1).vieneDe]).toEqual([E, null]);
+    // Si esa funded ya no existe, vale lo que ve la app.
+    expect(armarCuentasProp(cuentas, trades, vistas, new Map([[E, { pasoA: 'OTRA' }]])).find((v) => v.cuenta === E)!.pasoA).toBe(F1);
+  });
+
   it('si la evaluación sigue apareciendo en Ninja, no pasó a Funded', () => {
     const vistas = [vista('LFE05098109210055', '2026-12-16T12:00:00Z'), vista('LFF05098109210021', '2026-12-17T12:00:00Z'),
       vista('LFE05098109210055', '2026-12-17T12:00:00Z', 53_200)];

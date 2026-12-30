@@ -77,9 +77,10 @@ describe('calcularGananciaRealizada', () => {
     for (const r of [antes, despues]) expect(r.cadenas[0]).toMatchObject({ cerrada: true, acumuladoCentavos: 0 });
   });
 
-  it('una funded sin evaluación conocida viene de antes: no se le pide precio', () => {
+  it('una funded no se compra: aunque se le haya cargado un precio no cuenta, y falta decir de dónde viene', () => {
     const funded = vida('F', { programa: { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded', tamanoCentavos: 5_000_000 } });
-    expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: sin() }).cadenas[0]).toMatchObject({ sinPrecio: false, heredada: false });
+    expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: new Map([['F', 13_415]]) }).cadenas[0]).toMatchObject({ comprada: false, sinPrecio: false, sinOrigen: true, heredada: false, acumuladoCentavos: 0 });
+    expect(calcularGananciaRealizada({ partida: PARTIDA, cuentas: [funded], libro: [], payouts: [], precios: sin(), yaLasTenia: new Set(['F']) }).cadenas[0]).toMatchObject({ sinOrigen: false, heredada: true });
   });
 
   it('lo realizado por heredadas recupera primero el arrastre heredado; al cerrarse la última heredada, el resto se pierde', () => {

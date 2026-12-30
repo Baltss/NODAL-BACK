@@ -18,6 +18,8 @@ export type Confirmado = Readonly<{
   piso?: Readonly<{ at: string; centavos: number }>;
   quemada?: boolean;
   pasoALiveAt?: string;
+  /** La funded a la que pasó esta evaluación. */
+  pasoA?: string;
   /** Cierre del último trade antes de su primer payout. */
   primerPayoutAt?: string;
 }>;
@@ -165,9 +167,10 @@ export function armarCuentasProp(
     // Una cuenta de la que Ninja nunca mostró nada no tiene vida que calcular.
     .filter((v) => v.primeraVezAt !== undefined);
 
-  const pasoA = new Map<string, string>();
-  const vieneDe = new Map<string, string>();
-  for (const funded of vidas.filter((v) => v.programa.fase === 'Funded').sort((a, b) => a.primeraVezAt.localeCompare(b.primeraVezAt))) {
+  // Los pases que indicó el trader mandan: esas cuentas no se vuelven a emparejar.
+  const pasoA = new Map(vidas.flatMap((v) => { const a = confirmados.get(v.cuenta)?.pasoA; return a && cuentas.has(a) ? [[v.cuenta, a] as const] : []; }));
+  const vieneDe = new Map([...pasoA].map(([evaluacion, funded]) => [funded, evaluacion]));
+  for (const funded of vidas.filter((v) => v.programa.fase === 'Funded' && !vieneDe.has(v.cuenta)).sort((a, b) => a.primeraVezAt.localeCompare(b.primeraVezAt))) {
     const id = idPersonal(funded.cuenta, funded.programa);
     const evaluacion = vidas
       .filter((v) => v.programa.fase === 'Evaluation' && v.alcanzoObjetivo && yaNoAparecen.has(v.cuenta) && !v.quemadaAt && !pasoA.has(v.cuenta)

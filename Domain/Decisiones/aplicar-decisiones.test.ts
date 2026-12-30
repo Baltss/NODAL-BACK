@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Incidencia } from '../Incidencias/armar-incidencias';
-import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
-import { aplicarDecisionesALosPayouts, aplicarDecisionesALasCuentas, aplicarDecisionesAlDinero, resolverIncidencias, tiposConfirmados, type Decision } from './aplicar-decisiones';
+import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, confirmadoDeCadaCuenta, resolverIncidencias, tiposConfirmados, type Decision } from './aplicar-decisiones';
 
 const decision = (clave: string, solucion: Decision['solucion'], datos: Decision['datos'] = {}): Decision => ({ clave, solucion, datos, motivo: 'probado' });
 
@@ -28,10 +27,7 @@ describe('resolverIncidencias', () => {
 
 describe('decisiones sobre cuentas', () => {
   it('el trader indica a qué funded pasó una evaluación (LFE…240044)', () => {
-    const vidas = [{ cuenta: 'LFE05098517240044', estado: 'desaparecida', pasoA: null, vieneDe: null }, { cuenta: 'LFF05098517240016', estado: 'viva', pasoA: null, vieneDe: null }] as unknown as VidaDeCuenta[];
-    const [evaluacion, funded] = aplicarDecisionesALasCuentas(vidas, [decision('pase:LFE05098517240044', 'indicar_cuenta_funded', { funded: 'LFF05098517240016' })]);
-    expect(evaluacion).toMatchObject({ estado: 'paso_a_funded', pasoA: 'LFF05098517240016' });
-    expect(funded).toMatchObject({ vieneDe: 'LFE05098517240044' });
+    expect(confirmadoDeCadaCuenta([decision('pase:LFE05098517240044', 'indicar_cuenta_funded', { funded: 'LFF05098517240016' })]).get('LFE05098517240044')).toEqual({ pasoA: 'LFF05098517240016' });
   });
 
   it('una cuenta numérica confirmada como prop (FTMO de Lorena) deja de tomarse como broker', () => {

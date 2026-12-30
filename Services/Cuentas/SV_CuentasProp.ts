@@ -13,8 +13,8 @@ import { titularDeHoy, type Titular } from '../Titular/SV_Titular';
 import { identidadDeCadaCuenta } from './SV_Cuentas';
 
 const centavos = (valor: number | null) => valor === null ? null : Math.round(valor * 100);
-/** Compradas después del punto de partida: las que llevan precio. */
-const cuentasCompradas = ({ estado }: Titular) => new Set(estado.realizado.cadenas.filter((c) => !c.heredada).map((c) => c.cuentas[0]));
+/** Primera cuenta de las cadenas que cumplen algo: compradas, sin precio, sin origen. */
+const cadenasQue = ({ estado }: Titular, son: 'comprada' | 'sinPrecio' | 'sinOrigen') => new Set(estado.realizado.cadenas.filter((c) => c[son]).map((c) => c.cuentas[0]));
 
 type Movimiento = {
   at: string; tipo: 'compra' | 'trade' | 'payout' | 'quema' | 'pase_a_live'; detalle: string | null;
@@ -29,7 +29,7 @@ type Movimiento = {
 export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ahora = new Date()) {
   const [titular, identidades] = await Promise.all([titularDeHoy(pool, usuarioId, ahora), identidadDeCadaPC(pool, usuarioId)]);
   const { decisiones, vistas, estado } = titular;
-  const compradas = cuentasCompradas(titular);
+  const [compradas, sinPrecio, sinOrigen] = [cadenasQue(titular, 'comprada'), cadenasQue(titular, 'sinPrecio'), cadenasQue(titular, 'sinOrigen')];
   const { cuentas, realizado, partida } = estado;
   const identidadDe = identidadDeCadaCuenta(vistas, estado.trades, identidades);
   const decision = new Map(decisiones.map((d) => [d.clave, d]));
@@ -56,9 +56,8 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
   /** Arrastre abierto de la cadena; si se cerró, con cuánto. Se muestra en su última cuenta. */
   const arrastre = new Map(realizado.cadenas.map((c) => [c.cuentas.at(-1)!, c.cerrada
     ? realizado.eventos.find((e) => e.cadena === c.cuentas[0] && ES_CIERRE.has(e.tipo))?.centavos ?? 0 : c.acumuladoCentavos]));
-  const sinPrecio = new Set(realizado.cadenas.filter((c) => c.sinPrecio).map((c) => c.cuentas[0]));
   const precioDe = (v: VidaDeCuenta) => {
-    const d = decision.get(claves.precio(v.cuenta));
+    const d = compradas.has(v.cuenta) ? decision.get(claves.precio(v.cuenta)) : null;
     return d?.solucion === 'cargar_precio' ? { centavos: d.datos.precioCentavos!, billetera: d.datos.billetera ?? null } : null;
   };
 
@@ -74,7 +73,7 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
         diasOperados: v.diasOperados, identidad: identidadDe(v.cuenta), estado: v.estado, desde: v.primeraVezAt, cerradaAt: cerradaDesde(v),
         saldoCentavos: v.saldoActualCentavos, pisoCentavos: v.pisoCentavos, faltaConfirmar: v.estado === 'viva' ? v.faltaConfirmar : null,
         vieneDe: v.vieneDe, pasoA: v.pasoA, arrastreCentavos: arrastre.get(v.cuenta) ?? null,
-        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null, pasoALive: decision.get(claves.live(v.cuenta))?.clave ?? null, yaLaTenia: decision.get(claves.heredada(v.cuenta))?.clave ?? null,
+        llevaPrecio: compradas.has(v.cuenta), faltaPrecio: sinPrecio.has(v.cuenta), sinOrigen: sinOrigen.has(v.cuenta), precio, quemadaAMano: decision.get(claves.quema(v.cuenta))?.clave ?? null, pasoALive: decision.get(claves.live(v.cuenta))?.clave ?? null, yaLaTenia: decision.get(claves.heredada(v.cuenta))?.clave ?? null, unidaAMano: (v.vieneDe && decision.get(claves.pase(v.vieneDe))?.clave) || null,
         // Lo último arriba; en un mismo instante, el cierre después del trade que lo causó.
         movimientos: movimientos.get(v.cuenta)!.sort((a, b) => b.at.localeCompare(a.at) || Number(b.tipo === fin?.tipo) - Number(a.tipo === fin?.tipo)),
       };
@@ -85,5 +84,5 @@ export async function cuentasPropDelTitular(pool: pg.Pool, usuarioId: string, ah
 
 export const cambiarCuentas = (usuarioId: string, autorId: string, cambios: readonly CambioDeCuenta[], ahora = new Date()) =>
   guardarCambios(usuarioId, autorId, 'cambio_de_cuentas', cambios, (t, periodosCerrados) => revisarCambiosDeCuenta(cambios,
-    { cuentas: t.estado.cuentas, payouts: t.estado.payouts, compradas: cuentasCompradas(t), decisiones: t.decisiones, billeteras: t.contable.billeteras, partidaAt: t.estado.partida?.at ?? null, periodosCerrados }, ahora), ahora,
+    { cuentas: t.estado.cuentas, payouts: t.estado.payouts, compradas: cadenasQue(t, 'comprada'), sinOrigen: cadenasQue(t, 'sinOrigen'), decisiones: t.decisiones, billeteras: t.contable.billeteras, partidaAt: t.estado.partida?.at ?? null, periodosCerrados }, ahora), ahora,
     (cliente, t) => pasarIdentidadesALive(cliente, usuarioId, t, new Set(cambios.flatMap((c) => c.tipo === 'paso_a_live' ? c.cuenta : []))));

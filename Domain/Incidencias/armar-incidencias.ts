@@ -13,7 +13,7 @@ export type Solucion =
 export type Incidencia = Readonly<{
   codigo: 'cobertura_ambigua' | 'sin_cobertura' | 'props_sin_broker' | 'deposito' | 'retiro' | 'payout'
     | 'trade_abierto' | 'pase_sin_funded' | 'plan_sin_confirmar' | 'piso_sin_confirmar' | 'cuenta_numerica'
-    | 'sin_punto_de_partida' | 'precio_pendiente';
+    | 'sin_punto_de_partida' | 'precio_pendiente' | 'funded_sin_origen';
   /** Identifica la incidencia: la decisión del trader la referencia por esta clave. */
   clave: string;
   fecha: string;
@@ -45,6 +45,8 @@ export type DatosDeIncidencias = Readonly<{
   partidaAt: string | null;
   /** Cuentas compradas después del punto de partida sin precio cargado. */
   cuentasSinPrecio: readonly Pick<VidaDeCuenta, 'cuenta' | 'primeraVezAt'>[];
+  /** Funded que aparecieron después sin que se sepa de qué evaluación vienen. */
+  cuentasSinOrigen: readonly Pick<VidaDeCuenta, 'cuenta' | 'primeraVezAt'>[];
 }>;
 
 /** Incidencias que nacen de un hecho de Ninja: antes del punto de partida no existen. */
@@ -68,6 +70,9 @@ export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()):
   for (const c of datos.cuentasSinPrecio)
     agregar({ codigo: 'precio_pendiente', clave: claves.precio(c.cuenta), fecha: c.primeraVezAt, cuenta: c.cuenta,
       mensaje: 'Cargá el precio de compra de esta cuenta.', soluciones: ['cargar_precio', 'ya_la_tenia'] });
+  for (const c of datos.cuentasSinOrigen)
+    agregar({ codigo: 'funded_sin_origen', clave: claves.heredada(c.cuenta), fecha: c.primeraVezAt, cuenta: c.cuenta,
+      mensaje: 'Decí si ya tenías esta cuenta o de qué evaluación viene.', soluciones: ['ya_la_tenia', 'indicar_cuenta_funded'] });
 
   for (const c of datos.coberturas) {
     const clave = claves.cobertura(c);

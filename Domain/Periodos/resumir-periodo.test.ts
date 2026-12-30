@@ -40,12 +40,20 @@ describe('resumirPeriodo', () => {
         { fecha: '2026-12-05T15:00:00Z', cadena: 'H', tipo: 'arrastre_recuperado' as const, centavos: -100_000 },
         { fecha: '2026-12-09T15:00:00Z', cadena: 'N', tipo: 'quema' as const, centavos: -20_000 },
       ],
-      cadenas: [{ cuentas: ['V'], heredada: false, sinPrecio: true, cerrada: false, acumuladoCentavos: -30_000 }],
+      cadenas: [{ cuentas: ['V'], heredada: false, comprada: true, sinPrecio: true, sinOrigen: false, cerrada: false, acumuladoCentavos: -30_000 }],
       arrastrePendienteCentavos: 50_000,
     };
     expect(resumirPeriodo('2026-12', { libro: [], cuentas: [], payouts: [], realizado })).toMatchObject({
       gananciaRealizadaCentavos: 180_000, arrastreRecuperadoCentavos: 100_000, arrastrePerdidoCentavos: 0, arrastrePendienteCentavos: 50_000,
       flotanteCentavos: -80_000, comisionCentavos: 90_000, gananciaTraderCentavos: 90_000, cuentasSinPrecio: 1 });
+  });
+
+  it('cada mes se reparte con el acuerdo que valía ese mes, y suma toda la ganancia', () => {
+    const realizado = { cadenas: [], arrastrePendienteCentavos: 0, eventos: ['2026-12', '2027-01'].map((m) => ({ fecha: `${m}-10T15:00:00Z`, cadena: 'X', tipo: 'payout' as const, centavos: 100_001 })) };
+    const acuerdos = [{ desde: '2020-01', traderBps: 6_000, admins: [] }, { desde: '2027-01', traderBps: 5_000, admins: [{ admin: 'A', bps: 1_500 }] }];
+    const de = (p: string) => resumirPeriodo(p, { libro: [], cuentas: [], payouts: [], realizado, acuerdos });
+    expect(de('2026-12')).toMatchObject({ comisionCentavos: 40_000, comisionEtiqueta: '40%', gananciaTraderCentavos: 60_001, adminsCentavos: [], nodalCentavos: 40_000 });
+    expect(de('2027-01')).toMatchObject({ comisionCentavos: 50_001, gananciaTraderCentavos: 50_000, adminsCentavos: [{ admin: 'A', centavos: 15_000 }], nodalCentavos: 35_001 });
   });
 
   it('una cuenta viva al punto de partida es heredada: no cuenta como comprada', () => {

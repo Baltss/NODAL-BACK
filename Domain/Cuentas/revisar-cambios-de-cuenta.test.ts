@@ -9,7 +9,7 @@ const vida = (cuenta: string, v: Partial<VidaDeCuenta> = {}): VidaDeCuenta => ({
 const FTMO = { codigoEmpresa: 'FTMO', producto: null, fase: 'Evaluation' as const, tamanoCentavos: 5_000_000 };
 const precio: Decision = { clave: 'precio:A', solucion: 'cargar_precio', datos: { precioCentavos: 1 }, motivo: 'x' };
 const datos = { cuentas: [vida('A'), vida('B', { estado: 'quemada', quemadaAt: '2026-12-15T12:00:00Z' }), vida('F', { programa: FTMO, faltaConfirmar: 'plan', pisoCentavos: null })],
-  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000 }], compradas: new Set(['A']), decisiones: [] as Decision[], billeteras: [{ id: 'MM', nombre: 'Metamask', activa: true }, { id: 'V', nombre: 'Vieja', activa: false }], partidaAt: '2026-12-01T03:00:00.000Z' as string | null, periodosCerrados: new Set<string>() };
+  payouts: [{ cuenta: 'A', desde: '2026-12-18T12:00:00Z', at: '2026-12-18T13:00:00Z', montoCentavos: 200_000 }], compradas: new Set(['A']), sinOrigen: new Set<string>(), decisiones: [] as Decision[], billeteras: [{ id: 'MM', nombre: 'Metamask', activa: true }, { id: 'V', nombre: 'Vieja', activa: false }], partidaAt: '2026-12-01T03:00:00.000Z' as string | null, periodosCerrados: new Set<string>() };
 const revisar = (cambios: CambioDeCuenta[], v: Partial<typeof datos> = {}) => revisarCambiosDeCuenta(cambios, { ...datos, ...v }, new Date('2026-12-28T15:00:00Z'));
 const error = (c: CambioDeCuenta, v: Partial<typeof datos> = {}) => revisar([c], v).errores[0] ?? null;
 const LLEGO = { billetera: 'MM', dia: '2026-12-20' };
@@ -69,9 +69,24 @@ describe('revisarCambiosDeCuenta', () => {
   });
   it('"ya la tenía" saca el precio que se le había cargado; solo en cuentas que figuran como compradas', () => {
     expect(revisar([{ tipo: 'ya_la_tenia', cuenta: 'A' }], { decisiones: [precio] })).toMatchObject({ errores: [], anular: ['heredada:A', 'precio:A'], decisiones: [{ clave: 'heredada:A', solucion: 'ya_la_tenia' }] });
-    expect(error({ tipo: 'ya_la_tenia', cuenta: 'B' })).toMatch(/no figura como comprada/);
+    expect(error({ tipo: 'ya_la_tenia', cuenta: 'B' })).toMatch(/ya tiene su origen/);
     expect(error({ tipo: 'ya_la_tenia', cuenta: 'A' }, { periodosCerrados: new Set(['2026-12']) })).toMatch(/ya está cerrado/);
     expect(revisar([{ tipo: 'deshacer', clave: 'heredada:A' }], { decisiones: [{ clave: 'heredada:A', solucion: 'ya_la_tenia', datos: {}, motivo: 'x' }] }).errores).toEqual([]);
+  });
+  it('una Funded sin origen: ya la tenía, o viene de una evaluación; nunca lleva precio', () => {
+    const FUNDED = { codigoEmpresa: 'LUCID', producto: 'Flex', fase: 'Funded' as const, tamanoCentavos: 5_000_000 };
+    const v = { sinOrigen: new Set(['G']), cuentas: [...datos.cuentas, vida('G', { programa: FUNDED, primeraVezAt: '2026-12-15T12:00:00Z' }), vida('P', { pasoA: 'X' }), vida('T', { primeraVezAt: '2026-12-16T12:00:00Z' })] };
+    const viene = (evaluacion: string, cuenta = 'G') => ({ tipo: 'viene_de' as const, cuenta, evaluacion });
+    expect(error({ tipo: 'precio', cuenta: 'G', centavos: 100, billetera: null }, v)).toMatch(/no lleva precio/);
+    expect(revisar([{ tipo: 'ya_la_tenia', cuenta: 'G' }], v)).toMatchObject({ errores: [], decisiones: [{ clave: 'heredada:G' }] });
+    expect(revisar([viene('A')], v)).toMatchObject({ errores: [], anular: ['pase:A'], decisiones: [{ clave: 'pase:A', solucion: 'indicar_cuenta_funded', datos: { funded: 'G' } }] });
+    expect(error(viene('A', 'A'), v)).toMatch(/ya tiene su origen/);
+    expect([error(viene('F'), v), error(viene('G'), v), error(viene('NO'), v)]).toEqual([1, 2, 3].map(() => expect.stringMatching(/no es una evaluación tuya/)));
+    expect([error(viene('P'), v), error(viene('B'), v), error(viene('T'), v)]).toEqual([/ya figura como pasada/, /quemada/, /después/].map((x) => expect.stringMatching(x)));
+    expect(error(viene('A'), { ...v, periodosCerrados: new Set(['2026-12']) })).toMatch(/ya está cerrado/);
+    const unida = { ...v, decisiones: [{ clave: 'pase:A', solucion: 'indicar_cuenta_funded' as const, datos: { funded: 'G' }, motivo: 'x' }] };
+    expect(revisar([{ tipo: 'deshacer', clave: 'pase:A' }], unida).errores).toEqual([]);
+    expect(error({ tipo: 'deshacer', clave: 'pase:A' }, { ...unida, periodosCerrados: new Set(['2026-12']) })).toMatch(/ya está cerrado/);
   });
   it('el piso tiene que ser posible para el plan y estar debajo del saldo', () => {
     expect(revisar([{ tipo: 'piso', cuenta: 'A', centavos: 4_950_300 }]).decisiones[0]).toMatchObject({ solucion: 'confirmar_piso', datos: { pisoCentavos: 4_950_300, at: '2026-12-28T15:00:00.000Z' } });

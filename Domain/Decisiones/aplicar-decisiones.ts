@@ -1,4 +1,4 @@
-import type { Confirmado, VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
+import type { Confirmado } from '../Cuentas/armar-cuentas-prop';
 import type { Incidencia, Solucion } from '../Incidencias/armar-incidencias';
 import type { DineroDecidido, MovimientoDeDinero } from '../Dinero/detectar-movimientos-de-dinero';
 import type { LineaDelLibro } from '../Libro/repartir-resultado';
@@ -63,27 +63,18 @@ export function resolverIncidencias(incidencias: readonly Incidencia[], decision
   return incidencias.map((i) => ({ ...i, estado: decididas.has(i.clave) ? 'resuelta' as const : i.estado, decision: decididas.get(i.clave) ?? null }));
 }
 
-/** La evaluación que el trader indicó que pasó a una funded queda vinculada a ella. */
-export function aplicarDecisionesALasCuentas(vidas: readonly VidaDeCuenta[], decisiones: readonly Decision[]): VidaDeCuenta[] {
-  const pases = new Map(decisiones.filter((d) => d.solucion === 'indicar_cuenta_funded' && d.datos.funded)
-    .map((d) => [d.clave.replace(/^pase:/, ''), d.datos.funded!]));
-  const origen = new Map([...pases].map(([evaluacion, funded]) => [funded, evaluacion]));
-  return vidas.map((v) => pases.has(v.cuenta) ? { ...v, estado: 'paso_a_funded', pasoA: pases.get(v.cuenta)! }
-    : origen.has(v.cuenta) ? { ...v, vieneDe: origen.get(v.cuenta)! } : v);
-}
-
 /** Tipo de cada cuenta de nombre numérico que el trader confirmó (broker o prop). */
 export function tiposConfirmados(decisiones: readonly Decision[]): ReadonlyMap<string, 'broker' | 'prop'> {
   return new Map(decisiones.filter((d) => d.solucion === 'confirmar_tipo_de_cuenta' && d.datos.tipo)
     .map((d) => [d.clave.replace(/^numerica:/, ''), d.datos.tipo!]));
 }
 
-/** Lo que el trader confirmó de cada cuenta: su plan, su piso, que se quemó o que cobró un payout. */
+/** Lo que el trader confirmó de cada cuenta: su plan, su piso, a qué Funded pasó, que se quemó o que cobró un payout. */
 export function confirmadoDeCadaCuenta(decisiones: readonly Decision[]): ReadonlyMap<string, Confirmado> {
   const por = new Map<string, Confirmado>();
   for (const { solucion, clave, datos } of decisiones) {
     const v: Confirmado | null = solucion === 'confirmar_plan' ? { plan: datos.plan } : solucion === 'confirmar_piso' ? { piso: { at: datos.at!, centavos: datos.pisoCentavos! } }
-      : solucion === 'marcar_quemada' ? { quemada: true } : solucion === 'paso_a_live' ? { pasoALiveAt: datos.at } : solucion === 'confirmar_payout' || solucion === 'payout_manual' ? { primerPayoutAt: clave.slice(clave.indexOf('@') + 1) } : null;
+      : solucion === 'indicar_cuenta_funded' ? { pasoA: datos.funded } : solucion === 'marcar_quemada' ? { quemada: true } : solucion === 'paso_a_live' ? { pasoALiveAt: datos.at } : solucion === 'confirmar_payout' || solucion === 'payout_manual' ? { primerPayoutAt: clave.slice(clave.indexOf('@') + 1) } : null;
     const cuenta = clave.slice(clave.indexOf(':') + 1).split('@')[0];
     const previo = por.get(cuenta);
     if (v) por.set(cuenta, { ...previo, ...v, ...(previo?.primerPayoutAt && v.primerPayoutAt && previo.primerPayoutAt < v.primerPayoutAt ? { primerPayoutAt: previo.primerPayoutAt } : {}) });

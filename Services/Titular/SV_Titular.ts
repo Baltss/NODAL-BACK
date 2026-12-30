@@ -1,6 +1,7 @@
 import type pg from 'pg';
 import { aplicarDecisionesALosPayouts, aplicarDecisionesAlDinero, payoutsCargados, preciosCargados, puntoDePartida, resolverIncidencias, tiposConfirmados, yaLasTenia, type Decision } from '../../Domain/Decisiones/aplicar-decisiones';
 import { armarBilleteras, armarFlujos, type Billetera, type MovimientoCargado } from '../../Domain/Billeteras/armar-billeteras';
+import type { Acuerdo } from '../../Domain/Administracion/acuerdo';
 import { calcularGananciaRealizada } from '../../Domain/Contabilidad/ganancia-realizada';
 import { detectarMovimientosDeDinero } from '../../Domain/Dinero/detectar-movimientos-de-dinero';
 import { claves } from '../../Domain/Incidencias/claves';
@@ -10,15 +11,15 @@ import { detectarPayouts } from '../../Domain/Payouts/detectar-payouts';
 import { periodoDe } from '../../Domain/Periodos/periodo';
 import { resumirPeriodo } from '../../Domain/Periodos/resumir-periodo';
 import { billeterasDeUsuario, movimientosDeUsuario } from '../../Models/Billeteras/MD_TB_Billeteras';
-import { comisionDeUsuario } from '../../Models/Usuarios/MD_TB_Usuarios';
+import { acuerdosDeUsuario } from '../../Models/Administracion/MD_TB_Acuerdos';
 import { decisionesVigentes } from '../../Models/Decisiones/MD_TB_Decisiones';
 import { armarCoberturas } from '../Coberturas/SV_Coberturas';
 import { armarCuentasDelTitular } from '../Cuentas/SV_Cuentas';
 import { datosDeNinja, type DatosDeNinja } from './SV_DatosDeNinja';
 
-/** Lo que no sale de Ninja ni de una decisión: las billeteras del trader y la comisión que acordó. */
-export type DatosContables = Readonly<{ billeteras: readonly Billetera[]; movimientos: readonly MovimientoCargado[]; comisionBps: number | null }>;
-const SIN_DATOS_CONTABLES: DatosContables = { billeteras: [], movimientos: [], comisionBps: null };
+/** Lo que no sale de Ninja ni de una decisión: las billeteras del trader y cómo se reparte su ganancia. */
+export type DatosContables = Readonly<{ billeteras: readonly Billetera[]; movimientos: readonly MovimientoCargado[]; acuerdos: readonly Acuerdo[] }>;
+const SIN_DATOS_CONTABLES: DatosContables = { billeteras: [], movimientos: [], acuerdos: [] };
 
 /**
  * Todo lo que el sistema sabe de un titular, calculado desde los datos crudos de Ninja:
@@ -48,15 +49,15 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
     : { eventos: [], cadenas: [], arrastrePendienteCentavos: 0 };
   const primeraVez = new Map(cuentas.map((c) => [c.cuenta, c.primeraVezAt]));
   const flujos = partida ? armarFlujos({ partidaAt: partida.at, libro, payouts: payoutsDecididos, decisiones, movimientos: contable.movimientos,
-    compradas: new Map(realizado.cadenas.filter((c) => !c.heredada).map((c) => [c.cuentas[0], primeraVez.get(c.cuentas[0])!])) }) : [];
-  const sinPrecio = new Set(realizado.cadenas.filter((c) => c.sinPrecio).map((c) => c.cuentas[0]));
+    compradas: new Map(realizado.cadenas.filter((c) => c.comprada).map((c) => [c.cuentas[0], primeraVez.get(c.cuentas[0])!])) }) : [];
+  const conCadena = (cual: 'sinPrecio' | 'sinOrigen') => { const son = new Set(realizado.cadenas.filter((c) => c[cual]).map((c) => c.cuentas[0])); return cuentas.filter((c) => son.has(c.cuenta)); };
   return {
     trades, eliminados, coberturas, propsSinBroker, dinero, cuentas, payouts, cuentasBroker, libro, partida, realizado, flujos,
     billeteras: armarBilleteras(contable.billeteras, contable.movimientos, flujos),
-    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, { libro, cuentas, yaLasTenia: yaLasTenia(decisiones), payouts: payoutsDecididos, partida, realizado, comisionBps: contable.comisionBps }),
+    resumen: (periodo = periodoDe(ahora)) => resumirPeriodo(periodo, { libro, cuentas, yaLasTenia: yaLasTenia(decisiones), payouts: payoutsDecididos, partida, realizado, acuerdos: contable.acuerdos }),
     incidencias: resolverIncidencias(armarIncidencias({ coberturas, propsSinBroker, dinero, cuentas, payouts, abiertos,
       cuentasNumericas: cuentasBroker.filter((c) => !confirmados.has(c)), partidaAt: partida?.at ?? null,
-      cuentasSinPrecio: cuentas.filter((c) => sinPrecio.has(c.cuenta)) }, ahora), decisiones),
+      cuentasSinPrecio: conCadena('sinPrecio'), cuentasSinOrigen: conCadena('sinOrigen') }, ahora), decisiones),
   };
 }
 
@@ -64,7 +65,7 @@ export function armarEstadoDelTitular({ cuentas: datos, vistas }: DatosDeNinja, 
 export async function cargarTitular(cliente: pg.Pool | pg.PoolClient, usuarioId: string, datos: DatosDeNinja, ahora = new Date()) {
   // De a una: dentro de una transacción hay una sola conexión.
   const decisiones = await decisionesVigentes(cliente, usuarioId);
-  const contable = { billeteras: await billeterasDeUsuario(cliente, usuarioId), movimientos: await movimientosDeUsuario(cliente, usuarioId), comisionBps: await comisionDeUsuario(cliente, usuarioId) };
+  const contable = { billeteras: await billeterasDeUsuario(cliente, usuarioId), movimientos: await movimientosDeUsuario(cliente, usuarioId), acuerdos: await acuerdosDeUsuario(cliente, usuarioId) };
   return { ...datos, decisiones, contable, estado: armarEstadoDelTitular(datos, decisiones, ahora, contable) };
 }
 export type Titular = Awaited<ReturnType<typeof cargarTitular>>;

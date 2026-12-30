@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrar } from './migrar';
@@ -16,6 +18,19 @@ describe.skipIf(!url)('migraciones', () => {
   it('se aplican una sola vez', async () => {
     expect((await migrar(pool)).length).toBeGreaterThan(0);
     expect(await migrar(pool)).toEqual([]);
+  });
+
+  it('la comisión que ya tenía cada uno pasa a ser su acuerdo de siempre (0% y 40%)', async () => {
+    const cliente = await pool.connect();
+    try {
+      await cliente.query('begin');
+      const sql = await readFile(path.join(import.meta.dirname, 'migrations/013_salas_y_acuerdos.sql'), 'utf8');
+      await cliente.query('alter table usuarios add column comision_bps int');
+      await cliente.query(`insert into usuarios (email, nombre, rol, comision_bps) values ('b@x', 'B', 'trader', 0), ('a@x', 'A', 'trader', 4000), ('p@x', 'P', 'trader', null)`);
+      await cliente.query(sql.slice(sql.indexOf('insert into acuerdos')));
+      expect((await cliente.query('select nombre, desde, trader_bps from acuerdos join usuarios on id = usuario_id order by nombre')).rows)
+        .toEqual([{ nombre: 'A', desde: '2020-01', trader_bps: 6_000 }, { nombre: 'B', desde: '2020-01', trader_bps: 10_000 }]);
+    } finally { await cliente.query('rollback'); cliente.release(); }
   });
 
   it('la base no tiene lógica: ni funciones, ni triggers, ni vistas', async () => {

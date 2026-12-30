@@ -17,8 +17,11 @@ export type Cadena = Readonly<{
   cuentas: readonly string[];
   /** La tenía al punto de partida: sin precio, y su ganancia recupera primero el arrastre heredado. */
   heredada: boolean;
-  /** Evaluación comprada después del punto de partida, sin precio cargado. Una funded sin evaluación conocida viene de antes. */
+  /** Evaluación comprada después del punto de partida: la única que lleva precio. */
+  comprada: boolean;
   sinPrecio: boolean;
+  /** Una funded no se compra: si apareció después y no se sabe de qué evaluación viene, lo tiene que decir el trader. */
+  sinOrigen: boolean;
   cerrada: boolean;
   /** Resultado abierto (flotante) de una cadena viva. */
   acumuladoCentavos: number;
@@ -53,7 +56,8 @@ export function calcularGananciaRealizada(datos: Readonly<{
     while (vidas.at(-1)!.pasoA && porCuenta.has(vidas.at(-1)!.pasoA!)) vidas.push(porCuenta.get(vidas.at(-1)!.pasoA!)!);
     const nombres = new Set(vidas.map((v) => v.cuenta));
     const heredada = inicio.primeraVezAt <= datos.partida.at || Boolean(datos.yaLasTenia?.has(inicio.cuenta));
-    const precio = heredada ? 0 : datos.precios.get(inicio.cuenta);
+    const comprada = !heredada && inicio.programa.fase === 'Evaluation';
+    const precio = comprada ? datos.precios.get(inicio.cuenta) : 0;
     const ultima = vidas.at(-1)!;
 
     const pasos: { fecha: string; orden: number; tipo: keyof typeof ORDEN; centavos: number }[] = [
@@ -82,7 +86,7 @@ export function calcularGananciaRealizada(datos: Readonly<{
         acumulado = 0;
       }
     }
-    cadenas.push({ cuentas: [...nombres], heredada, sinPrecio: !heredada && inicio.programa.fase === 'Evaluation' && precio === undefined, cerrada: fin !== null, acumuladoCentavos: acumulado });
+    cadenas.push({ cuentas: [...nombres], heredada, comprada, sinPrecio: precio === undefined, sinOrigen: !heredada && !comprada, cerrada: fin !== null, acumuladoCentavos: acumulado });
   }
 
   // El arrastre heredado se recupera con lo realizado por las cadenas heredadas, en orden de fecha.

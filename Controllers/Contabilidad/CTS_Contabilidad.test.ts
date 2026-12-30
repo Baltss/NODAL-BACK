@@ -33,7 +33,8 @@ describe.skipIf(!url)('Contabilidad e Inicio por HTTP', () => {
     await db().query('drop schema public cascade; create schema public;');
     await migrar(db());
     for (const [id, sesion, bps] of [[U, 'prueba', 4000], [OTRO, 'ajena', null]] as const) {
-      await db().query(`insert into usuarios (id, email, nombre, rol, estado, comision_bps) values ($1, $2, 'T', 'trader', 'activo', $3)`, [id, `${sesion}@x`, bps]);
+      await db().query(`insert into usuarios (id, email, nombre, rol, estado) values ($1, $2, 'T', 'trader', 'activo')`, [id, `${sesion}@x`]);
+      if (bps) await db().query(`insert into acuerdos (usuario_id, desde, trader_bps) values ($1, '2020-01', $2)`, [id, 10_000 - bps]);
       await insertarSesion(db(), hashSecreto(sesion), id, '2100-01-01');
       await db().query(`insert into decisiones (usuario_id, solucion, clave, datos, motivo, autor_id) values ($1, 'confirmar_punto_de_partida', 'punto_de_partida', '{"at":"2026-12-01T03:00:00.000Z","arrastreHeredadoCentavos":0}', 'x', $1)`, [id]);
     }

@@ -5,8 +5,9 @@ type Cliente = pg.Pool | pg.PoolClient;
 
 /** Todos, con la última señal de cualquiera de sus PCs. */
 export async function todosLosUsuarios(cliente: Cliente) {
-  const { rows } = await cliente.query<UsuarioAdministrado & { email: string; creado_at: Date; solicitado_at: Date; ultima_senal_at: Date | null; pcs: number; identidades: number }>(
-    `select u.id, u.nombre, u.email, u.rol, u.estado, u.comision_bps, u.creado_at, u.solicitado_at,
+  const { rows } = await cliente.query<UsuarioAdministrado & { email: string; creado_at: Date; solicitado_at: Date; sala_id: string | null; ultimo_cierre: string | null; ultima_senal_at: Date | null; pcs: number; identidades: number }>(
+    `select u.id, u.nombre, u.email, u.rol, u.estado, u.sala_id, u.creado_at, u.solicitado_at,
+            (select max(c.periodo) from cierres c where c.usuario_id = u.id) ultimo_cierre,
             (select max(c.ultima_senal_at) from conectores c where c.usuario_id = u.id and c.revocado_at is null) ultima_senal_at,
             (select count(*)::int from conectores c where c.usuario_id = u.id and c.revocado_at is null) pcs,
             (select count(*)::int from identidades i where i.usuario_id = u.id and i.baja_at is null) identidades
@@ -16,10 +17,10 @@ export async function todosLosUsuarios(cliente: Cliente) {
 
 /** El que se cambia y todos los Admin Master, bloqueados: dos no pueden sacarse el rol entre sí a la vez. */
 export async function bloquearUsuarios(cliente: pg.PoolClient, usuarioId: string) {
-  return (await cliente.query<UsuarioAdministrado>(`select id, nombre, rol, estado, comision_bps from usuarios where id = $1 or rol = 'master' order by id for update`, [usuarioId])).rows;
+  return (await cliente.query<UsuarioAdministrado>(`select id, nombre, rol, estado from usuarios where id = $1 or rol = 'master' order by id for update`, [usuarioId])).rows;
 }
 export async function guardarUsuario(cliente: Cliente, u: UsuarioAdministrado) {
-  await cliente.query('update usuarios set nombre = $2, rol = $3, estado = $4, comision_bps = $5 where id = $1', [u.id, u.nombre, u.rol, u.estado, u.comision_bps]);
+  await cliente.query('update usuarios set nombre = $2, rol = $3, estado = $4 where id = $1', [u.id, u.nombre, u.rol, u.estado]);
 }
 /** Sus sesiones y sus PCs dejan de servir. Mimical no se toca: pregunta si el usuario está activo. */
 export async function cortarAccesos(cliente: Cliente, usuarioId: string) {

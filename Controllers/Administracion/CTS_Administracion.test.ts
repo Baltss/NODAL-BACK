@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { periodoDe } from '../../Domain/Periodos/periodo';
 import { migrar } from '../../DataBase/migrar';
 import { COOKIE_DE_SESION } from '../../Middlewares/sesion';
 import { insertarSesion } from '../../Models/Usuarios/MD_TB_Usuarios';
@@ -41,7 +42,7 @@ describe.skipIf(!url)('Administración por HTTP', () => {
   afterAll(async () => { server.close(); await db().end(); });
 
   it('sin sesión, siendo trader o sin el código del celular, no se ve ni se cambia nada', async () => {
-    for (const [ruta, body] of [['/usuarios'], ['/historial'], ['/usuarios', { tipo: 'rechazar', usuario: PIDE }]] as [string, object?][]) {
+    for (const [ruta, body] of [['/usuarios'], ['/historial'], ['/salas', { tipo: 'crear_sala', nombre: 'X', admin: TRADER }], ['/usuarios', { tipo: 'rechazar', usuario: PIDE }]] as [string, object?][]) {
       expect(await pedir(null, ruta, body)).toMatchObject({ status: 401 });
       expect(await pedir('trader', ruta, body)).toMatchObject({ status: 403, code: 'SIN_PERMISO' });
       expect(await pedir('yo', ruta, body)).toMatchObject({ status: 403, code: 'FALTA_SEGUNDO_FACTOR' });
@@ -81,7 +82,7 @@ describe.skipIf(!url)('Administración por HTTP', () => {
   it('aprobar un pedido le da acceso con su nombre y su comisión; una sola vez', async () => {
     expect(await ver(PIDE)).toMatchObject({ estado: 'pendiente', nombre: 'Pide', conector: null });
     expect(await cambiar({ tipo: 'aprobar', usuario: PIDE, nombre: 'Pedro', comisionBps: 4_000 })).toMatchObject({ status: 200 });
-    expect(await ver(PIDE)).toMatchObject({ estado: 'activo', nombre: 'Pedro', comisionBps: 4_000, rol: 'trader' });
+    expect(await ver(PIDE)).toMatchObject({ estado: 'activo', nombre: 'Pedro', acuerdos: [{ desde: periodoDe(new Date()), traderBps: 6_000, admins: [] }], rol: 'trader', sala: null });
     expect(await cambiar({ tipo: 'aprobar', usuario: PIDE, nombre: 'Otro', comisionBps: 0 })).toMatchObject({ status: 422, code: 'CAMBIO_INVALIDO' });
     for (const malo of [{ tipo: 'aprobar', usuario: PIDE, nombre: 'P', comisionBps: 10_001 }, { tipo: 'rol', usuario: PIDE, rol: 'admin' }, { tipo: 'desactivar', usuario: 'x' }, { tipo: 'borrar', usuario: PIDE }, []])
       expect(await cambiar(malo)).toMatchObject({ code: 'PEDIDO_INVALIDO' });
@@ -99,6 +100,33 @@ describe.skipIf(!url)('Administración por HTTP', () => {
     expect(await app_()).toBe(401); // Tiene que volver a entrar.
   });
 
+  it('arma salas, mueve gente y reparte; lo que no se puede no cambia nada', async () => {
+    const sala = (cambio: object) => pedir('yo', '/salas', cambio);
+    const salas = async () => (await pedir('yo', '/usuarios')).salas;
+    const mes = periodoDe(new Date());
+    expect(await sala({ tipo: 'crear_sala', nombre: 'Norte', admin: TRADER })).toMatchObject({ status: 200 });
+    expect(await sala({ tipo: 'crear_sala', nombre: 'NORTE', admin: PIDE })).toMatchObject({ status: 422, code: 'CAMBIO_INVALIDO' });
+    const [{ id: norte }] = await salas();
+    expect(await sala({ tipo: 'mover', usuario: PIDE, sala: norte })).toMatchObject({ status: 200 });
+    expect(await ver(PIDE)).toMatchObject({ sala: norte, adminsDeArriba: [TRADER] });
+    const reparto = { tipo: 'reparto', usuario: PIDE, desde: mes, traderBps: 5_000, admins: [{ admin: TRADER, bps: 1_500 }] };
+    expect(await sala(reparto)).toMatchObject({ status: 200 });
+    expect((await ver(PIDE)).acuerdos).toEqual([{ desde: mes, traderBps: 5_000, admins: [{ admin: TRADER, bps: 1_500 }] }]);
+    expect(await sala({ ...reparto, admins: [{ admin: YO, bps: 1 }] })).toMatchObject({ status: 422 });
+    for (const malo of [{ ...reparto, desde: '2026-13' }, { ...reparto, traderBps: -1 }, { ...reparto, admins: [null] }, { tipo: 'mover', usuario: PIDE }, { tipo: 'crear_sala', nombre: 'x'.repeat(61), admin: PIDE }]) expect(await sala(malo)).toMatchObject({ code: 'PEDIDO_INVALIDO' });
+    // Quien administra no se puede desactivar, y una sala con gente no se elimina.
+    expect(await cambiar({ tipo: 'desactivar', usuario: TRADER })).toMatchObject({ status: 422, mensaje: expect.stringContaining('Norte') });
+    expect(await sala({ tipo: 'eliminar_sala', sala: norte })).toMatchObject({ status: 422 });
+    // Pasa a administrarla alguien de adentro: ocupa el lugar del anterior.
+    expect(await sala({ tipo: 'editar_sala', sala: norte, nombre: 'Norte', admin: PIDE })).toMatchObject({ status: 200 });
+    expect([await salas(), (await ver(PIDE)).sala]).toEqual([[{ id: norte, nombre: 'Norte', admin: PIDE }], null]);
+    expect(await sala({ tipo: 'eliminar_sala', sala: norte })).toMatchObject({ status: 200 });
+    expect(await salas()).toEqual([]);
+    const { historial } = await pedir('yo', '/historial');
+    expect(historial.slice(0, 5).map((h: { tipo: string; persona: string }) => [h.tipo, h.persona])).toEqual([['eliminar_sala', 'Pedro'], ['editar_sala', 'Pedro'], ['reparto', 'Pedro'], ['mover', 'Pedro'], ['crear_sala', 'trader']]);
+    expect(historial[2].datos).toEqual({ antes: { desde: mes, traderBps: 6_000, admins: [] }, despues: { desde: mes, traderBps: 5_000, admins: [{ nombre: 'trader', bps: 1_500 }] } });
+  });
+
   it('dos Admin Master que se sacan el rol a la vez: uno queda', async () => {
     const r = await Promise.all([cambiar({ tipo: 'rol', usuario: OTRO, rol: 'trader' }), cambiar({ tipo: 'rol', usuario: YO, rol: 'trader' }, 'otro')]);
     expect(r.map((x) => x.status).sort()).toEqual([200, 403]);
@@ -109,6 +137,6 @@ describe.skipIf(!url)('Administración por HTTP', () => {
     expect((await db().query('select count(*)::int n from segundos_factores where usuario_id = $1', [sale])).rows[0].n).toBe(0);
     const { historial } = await pedir(queda, '/historial');
     expect(historial[0]).toMatchObject({ tipo: 'rol', autor: queda, datos: { antes: { rol: 'trader' }, despues: { rol: 'master' } } });
-    expect(historial.map((h: { tipo: string }) => h.tipo)).toEqual(['rol', 'rol', 'reactivar', 'desactivar', 'aprobar']);
+    expect(historial.map((h: { tipo: string }) => h.tipo)).toEqual(['rol', 'rol', 'eliminar_sala', 'editar_sala', 'reparto', 'mover', 'crear_sala', 'reactivar', 'desactivar', 'aprobar']);
   });
 });

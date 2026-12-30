@@ -1,9 +1,11 @@
 import type { Request, Response } from 'express';
 import { db } from '../../DataBase/db';
+import type { CambioDeSala } from '../../Domain/Administracion/revisar-cambio-de-sala';
 import type { CambioDeUsuario } from '../../Domain/Administracion/revisar-cambio-de-usuario';
 import { tokenDeSesion } from '../../Middlewares/sesion';
 import { hashSecreto } from '../../Security/secretos';
 import { estadoDelSegundoFactor, verificarSegundoFactor } from '../../Services/Administracion/SV_SegundoFactor';
+import { cambiarSalas } from '../../Services/Administracion/SV_Salas';
 import { cambiarUsuario, historial, usuariosDeNodal } from '../../Services/Administracion/SV_Usuarios';
 import { entero, leerUno, texto, uuid } from '../leer-pedido';
 
@@ -27,10 +29,25 @@ function leerCambio({ tipo, usuario, nombre, comisionBps, rol }: Record<string, 
 }
 
 export const OBR_Usuarios_CTS = async (_req: Request, res: Response) => {
-  res.json({ ok: true, usuarios: await usuariosDeNodal(db(), res.locals.usuarioId) });
+  res.json({ ok: true, ...await usuariosDeNodal(db(), res.locals.usuarioId) });
 };
 export const CambiarUsuario_CTS = async (req: Request, res: Response) => {
   await cambiarUsuario(res.locals.usuarioId, leerUno(req.body, leerCambio));
+  res.json({ ok: true });
+};
+
+function leerCambioDeSala({ tipo, nombre, admin, sala, usuario, desde, traderBps, admins }: Record<string, unknown>): CambioDeSala | null {
+  const datos = texto(nombre) && nombre.length <= 60 && uuid(admin) ? { nombre, admin } : null;
+  if (tipo === 'crear_sala') return datos && { tipo, ...datos };
+  if (tipo === 'editar_sala') return datos && uuid(sala) ? { tipo, sala, ...datos } : null;
+  if (tipo === 'eliminar_sala') return uuid(sala) ? { tipo, sala } : null;
+  if (!uuid(usuario)) return null;
+  if (tipo === 'mover') return sala === null || uuid(sala) ? { tipo, usuario, sala } : null;
+  const partes = Array.isArray(admins) && admins.length <= 20 ? admins.map((a: { admin?: unknown; bps?: unknown } | null) => uuid(a?.admin) && porcentaje(a?.bps) && a.bps > 0 ? { admin: a.admin, bps: a.bps } : null) : [null];
+  return tipo === 'reparto' && texto(desde) && /^\d{4}-(0[1-9]|1[0-2])$/.test(desde) && porcentaje(traderBps) && partes.every((p) => p !== null) ? { tipo, usuario, desde, traderBps, admins: partes } : null;
+}
+export const CambiarSalas_CTS = async (req: Request, res: Response) => {
+  await cambiarSalas(res.locals.usuarioId, leerUno(req.body, leerCambioDeSala));
   res.json({ ok: true });
 };
 export const OBR_Historial_CTS = async (_req: Request, res: Response) => {

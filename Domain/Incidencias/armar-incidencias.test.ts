@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-y-props';
 import { armarIncidencias, type DatosDeIncidencias } from './armar-incidencias';
 
-const vacio: DatosDeIncidencias = { coberturas: [], propsSinBroker: [], dinero: [], cuentas: [], payouts: [], abiertos: [], cuentasNumericas: [], partidaAt: '2026-12-01T03:00:00Z', cuentasSinPrecio: [] };
+const vacio: DatosDeIncidencias = { coberturas: [], propsSinBroker: [], dinero: [], cuentas: [], payouts: [], abiertos: [], cuentasNumericas: [], partidaAt: '2026-12-01T03:00:00Z', cuentasSinPrecio: [], cuentasSinOrigen: [] };
 const broker = { accountName: '2234971', abiertoAt: '2026-12-18T15:47:36Z', planoAt: '2026-12-18T15:59:46Z', ultimoEventoAt: '2026-12-18T15:59:46Z' } as TradeClasificado;
 const sinCobertura = { broker, copiador: [], estado: 'unmatched', resultadoBrokerEnCentavos: 69_926, props: [], cuentasSinTrade: [], reparto: [], manual: null } as Cobertura;
 

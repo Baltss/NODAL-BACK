@@ -1,3 +1,4 @@
+import { acuerdoDe, repartirComision, type Acuerdo } from '../Administracion/acuerdo';
 import { calcularComisionDeMesa, type Cadena, type EventoRealizado, type PuntoDePartida } from '../Contabilidad/ganancia-realizada';
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { MovimientoDelLibro } from '../Libro/armar-libro';
@@ -29,6 +30,9 @@ export type ResumenDelPeriodo = Readonly<{
   comisionCentavos: number;
   comisionEtiqueta: string;
   gananciaTraderCentavos: number;
+  /** Cómo se divide la comisión: lo de cada admin y lo que queda para NODAL. */
+  adminsCentavos: readonly Readonly<{ admin: string; centavos: number }>[];
+  nodalCentavos: number;
   /** Cuentas compradas sin precio cargado: mientras haya, la ganancia está incompleta. */
   cuentasSinPrecio: number;
 }>;
@@ -47,7 +51,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   cuentas: readonly VidaDeCuenta[];
   payouts: readonly PayoutDecidido[];
   partida?: PuntoDePartida | null;
-  comisionBps?: number | null;
+  acuerdos?: readonly Acuerdo[];
   yaLasTenia?: ReadonlySet<string>;
   realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
 }>): ResumenDelPeriodo {
@@ -62,7 +66,9 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   const eventos = (realizado?.eventos ?? []).filter((e) => periodoDe(e.fecha) === periodo);
   const deTipo = (tipo: EventoRealizado['tipo']) => suma(eventos.filter((e) => e.tipo === tipo), (e) => -e.centavos);
   const ganancia = suma(eventos, (e) => e.centavos);
-  const comision = calcularComisionDeMesa(ganancia, datos.comisionBps);
+  const acuerdo = acuerdoDe(datos.acuerdos ?? [], periodo);
+  const comision = calcularComisionDeMesa(ganancia, acuerdo && 10_000 - acuerdo.traderBps);
+  const reparto = repartirComision(ganancia, comision.centavos, acuerdo);
   const pendiente = realizado?.arrastrePendienteCentavos ?? 0;
   return {
     periodo,
@@ -87,6 +93,8 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
     comisionCentavos: comision.centavos,
     comisionEtiqueta: comision.etiqueta,
     gananciaTraderCentavos: Math.max(ganancia, 0) - comision.centavos,
+    adminsCentavos: reparto.admins,
+    nodalCentavos: reparto.nodalCentavos,
     cuentasSinPrecio: (realizado?.cadenas ?? []).filter((c) => c.sinPrecio).length,
   };
 }
