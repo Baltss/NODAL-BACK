@@ -3,7 +3,6 @@ import { cierreDe } from '../../Domain/Cobertura/conciliar-a-mano';
 import { revisarCambiosDeBroker, type CambioDeBroker } from '../../Domain/Dinero/revisar-cambios-de-broker';
 import { claves } from '../../Domain/Incidencias/claves';
 import { periodoDe } from '../../Domain/Periodos/periodo';
-import { periodosCerrados } from '../../Models/Cierres/MD_TB_Cierres';
 import { rolDeCuenta } from '../Coberturas/SV_Coberturas';
 import { guardarCambios } from '../Decisiones/SV_Decisiones';
 import { titularDeHoy, type Titular } from '../Titular/SV_Titular';
@@ -46,8 +45,10 @@ export function saldosDelBroker(titular: Titular) {
 export const billeterasParaElegir = ({ contable }: Titular) => contable.billeteras.map(({ id, nombre, activa }) => ({ id, nombre, activa }));
 
 /** Todo lo que muestra la página Broker en un mes: saldo de cada cuenta, la evolución y lo que falta registrar. */
-export async function brokerDelTitular(pool: pg.Pool, usuarioId: string, periodo: string, ahora = new Date()) {
-  const [titular, cerrados] = await Promise.all([titularDeHoy(pool, usuarioId, ahora), periodosCerrados(pool, usuarioId)]);
+export const brokerDelTitular = async (pool: pg.Pool, usuarioId: string, periodo: string, ahora = new Date()) => armarBroker(await titularDeHoy(pool, usuarioId, ahora), periodo, ahora);
+
+export function armarBroker(titular: Titular, periodo: string, ahora: Date) {
+  const cerrados = new Set(titular.contable.cierres.map((c) => c.periodo));
   const { estado } = titular;
   const { cuentas, saldoCentavos, diferenciaCentavos } = saldosDelBroker(titular);
   const decisiones = new Map(titular.decisiones.map((d) => [d.clave, d.datos]));

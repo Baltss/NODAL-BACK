@@ -89,6 +89,17 @@ describe.skipIf(!url)('Paneles por HTTP', () => {
     expect((await pedir('juana', '/inicio')).porAdministrarCentavos).toEqual(expect.any(Number));
   });
 
+  it('los cierres son solo de Admin Master: ni el trader ni su admin cierran, reabren o ven un informe', async () => {
+    const r = await pedir('master', '/admin/cierres?periodo=2026-12');
+    expect(r.traders.map((t: { nombre: string }) => t.nombre).sort()).toEqual(['ajeno', 'alfred', 'javier', 'juana', 'master']);
+    expect(r.traders.find((t: { nombre: string }) => t.nombre === 'javier')).toMatchObject({ gananciaCentavos: 100_000, comisionCentavos: 50_000, nodalCentavos: 12_500, cierre: null });
+    for (const quien of ['javier', 'juana']) for (const [ruta, body] of [['/admin/cierres'], [`/admin/cierres/${id(9)}`], ['/admin/cierres', { usuario: JAVIER, periodo: '2026-12' }], ['/admin/cierres/reabrir', { usuario: JAVIER, periodo: '2026-12', motivo: 'x' }], ['/admin/punto-de-partida', { usuario: JAVIER, autoriza: true }]] as [string, object?][])
+      expect(await pedir(quien, ruta, { body })).toMatchObject({ status: 403, code: 'SIN_PERMISO' });
+    expect((await pedir('master', `/admin/cierres/${id(9)}`)).status).toBe(404);
+    expect(await pedir('master', '/admin/cierres', { body: { usuario: JAVIER, periodo: '2026-13' } })).toMatchObject({ status: 422 });
+    expect(await pedir('master', '/punto-de-partida/rehacer', { ver: JAVIER, body: {} })).toMatchObject({ code: 'SOLO_LECTURA' });
+  });
+
   it('Admin Master ve la aplicación de un trader, sin poder cambiar nada, y queda anotado una vez', async () => {
     const suya = await pedir('javier', '/contabilidad?periodo=2026-12');
     expect(await pedir('master', '/contabilidad?periodo=2026-12', { ver: JAVIER })).toEqual(suya);

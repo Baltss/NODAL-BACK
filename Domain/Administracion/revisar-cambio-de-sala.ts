@@ -1,3 +1,4 @@
+import { siguiente } from '../Periodos/cierres';
 import { periodoDe } from '../Periodos/periodo';
 import type { Acuerdo } from './acuerdo';
 
@@ -33,8 +34,6 @@ export function adminsDeArriba(usuarioId: string, { usuarios, salas }: Estructur
   }
   return arriba;
 }
-
-const siguiente = (periodo: string) => { const [a, m] = periodo.split('-').map(Number); return m === 12 ? `${a + 1}-01` : `${a}-${String(m + 1).padStart(2, '0')}`; };
 
 /** Qué hay que guardar, o por qué no se puede. */
 export function revisarCambioDeSala(cambio: CambioDeSala, estructura: Estructura, cerrados: ReadonlySet<string>, ahora: Date): { error: string } | Guardado {

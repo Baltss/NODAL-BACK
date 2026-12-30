@@ -21,6 +21,8 @@ export type ResumenDelPeriodo = Readonly<{
   pasesAFunded: number;
   /** Lo realizado en el período: payouts y quemas, menos el arrastre heredado recuperado o perdido. */
   gananciaRealizadaCentavos: number;
+  /** Incluido en la ganancia: lo que cambió en meses ya cerrados. */
+  ajusteDeCerradosCentavos: number;
   arrastreRecuperadoCentavos: number;
   arrastrePerdidoCentavos: number;
   /** Arrastre heredado que todavía falta recuperar (a hoy, no al cierre del período). */
@@ -53,6 +55,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   partida?: PuntoDePartida | null;
   acuerdos?: readonly Acuerdo[];
   yaLasTenia?: ReadonlySet<string>;
+  ajusteDeCerradosCentavos?: number;
   realizado?: Readonly<{ eventos: readonly EventoRealizado[]; cadenas: readonly Cadena[]; arrastrePendienteCentavos: number }>;
 }>): ResumenDelPeriodo {
   const { libro, cuentas, payouts, partida, realizado } = datos;
@@ -65,7 +68,8 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
   const confirmados = delPeriodo.filter((p) => p.confirmado);
   const eventos = (realizado?.eventos ?? []).filter((e) => periodoDe(e.fecha) === periodo);
   const deTipo = (tipo: EventoRealizado['tipo']) => suma(eventos.filter((e) => e.tipo === tipo), (e) => -e.centavos);
-  const ganancia = suma(eventos, (e) => e.centavos);
+  const ajuste = datos.ajusteDeCerradosCentavos ?? 0;
+  const ganancia = suma(eventos, (e) => e.centavos) + ajuste;
   const acuerdo = acuerdoDe(datos.acuerdos ?? [], periodo);
   const comision = calcularComisionDeMesa(ganancia, acuerdo && 10_000 - acuerdo.traderBps);
   const reparto = repartirComision(ganancia, comision.centavos, acuerdo);
@@ -86,6 +90,7 @@ export function resumirPeriodo(periodo: string, datos: Readonly<{
     cuentasQuemadas: cuentas.filter((c) => c.quemadaAt && periodoDe(c.quemadaAt) === periodo).length,
     pasesAFunded: cuentas.filter((c) => c.estado === 'paso_a_funded' && periodoDe(c.ultimaVezAt) === periodo).length,
     gananciaRealizadaCentavos: ganancia,
+    ajusteDeCerradosCentavos: ajuste,
     arrastreRecuperadoCentavos: deTipo('arrastre_recuperado'),
     arrastrePerdidoCentavos: deTipo('arrastre_perdido'),
     arrastrePendienteCentavos: pendiente,

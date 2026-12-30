@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrar } from '../../DataBase/migrar';
 import { estadoDelTitular } from '../Titular/SV_Titular';
-import { cerrarPeriodo } from '../Cierres/SV_Cierres';
+import { cerrarMes, informeDelCierre, reabrirMes } from '../Cierres/SV_Cierres';
 import { cambiarCuentas } from '../Cuentas/SV_CuentasProp';
-import { hacerPuntoDePartida } from './SV_PuntoDePartida';
+import { contestarRehacerPartida, corregirArrastre, hacerPuntoDePartida, partidaDelTitular, pedirRehacerPartida } from './SV_PuntoDePartida';
 
 // Necesita una base de prueba vacía: TEST_DATABASE_URL (la usan los servicios como DATABASE_URL).
 const url = process.env.TEST_DATABASE_URL;
@@ -50,11 +50,58 @@ describe.skipIf(!url)('punto de partida, precios y cierre', () => {
     expect(estado.resumen('2026-12')).toMatchObject({ cuentasCompradas: 2, cuentasSinPrecio: 0, arrastrePendienteCentavos: 150_000 });
   });
 
-  it('cierra un mes terminado una sola vez; el mes en curso no se cierra', async () => {
-    await expect(cerrarPeriodo(db(), U, U, '2026-12', new Date('2026-12-20T00:00:00Z'))).rejects.toMatchObject({ code: 'PERIODO_EN_CURSO' });
-    const ahora = new Date('2027-01-02T00:00:00Z');
-    const cierre = await cerrarPeriodo(db(), U, U, '2026-12', ahora);
-    expect(cierre.resumen.periodo).toBe('2026-12');
-    await expect(cerrarPeriodo(db(), U, U, '2026-12', ahora)).rejects.toMatchObject({ code: 'PERIODO_CERRADO' });
+  it('cierra un mes terminado una sola vez, y desde ahí no se modifica', async () => {
+    const cerrar = (periodo: string, ahora: string) => cerrarMes(db(), U, U, periodo, new Date(ahora));
+    await expect(cerrar('2026-12', '2026-12-20T00:00:00Z')).rejects.toMatchObject({ code: 'CAMBIO_INVALIDO', message: expect.stringMatching(/no terminó/) });
+    await expect(cerrar('2027-01', '2027-02-02T12:00:00Z')).rejects.toMatchObject({ message: expect.stringMatching(/Primero hay que cerrar 12/) });
+    await cerrar('2026-12', '2027-01-02T12:00:00Z');
+    await expect(cerrar('2026-12', '2027-01-02T12:00:00Z')).rejects.toMatchObject({ message: expect.stringMatching(/ya está cerrado/) });
+    const precio = { tipo: 'precio' as const, cuenta: 'LFE05098109210002', centavos: 20_000, billetera: 'personal' };
+    await expect(cambiarCuentas(U, U, [precio], new Date('2027-01-02T12:00:00Z'))).rejects.toMatchObject({ message: expect.stringMatching(/ya está cerrado/) });
+    await expect(corregirArrastre(U, U, 0, new Date('2027-01-02T12:00:00Z'))).rejects.toMatchObject({ message: expect.stringMatching(/cerrados/) });
+  });
+
+  it('un mes cerrado conserva lo que se cerró; lo que cambió después va al que sigue abierto', async () => {
+    const ahora = new Date('2027-01-10T12:00:00Z');
+    const antes = (await estadoDelTitular(db(), U, ahora)).resumen('2026-12');
+    // Un cambio que no pasó por la app: el cálculo de diciembre pasa a dar 100 menos.
+    await db().query(`update cierres set resumen = jsonb_set(resumen, '{gananciaRealizadaCentavos}', to_jsonb($1::int)) where usuario_id = $2`, [antes.gananciaRealizadaCentavos + 10_000, U]);
+    const estado = await estadoDelTitular(db(), U, ahora);
+    expect(estado.resumen('2026-12').gananciaRealizadaCentavos).toBe(antes.gananciaRealizadaCentavos + 10_000);
+    expect(estado.resumen('2027-01')).toMatchObject({ gananciaRealizadaCentavos: -10_000, ajusteDeCerradosCentavos: -10_000, comisionCentavos: 0 });
+    expect(estado.resumen('2027-02').gananciaRealizadaCentavos).toBe(0);
+  });
+
+  it('reabrir pide el motivo y guarda las dos versiones', async () => {
+    await expect(reabrirMes(U, U, '2026-12', ' ')).rejects.toMatchObject({ message: 'Escribí el motivo.' });
+    await reabrirMes(U, U, '2026-12', 'Faltaba un precio');
+    await expect(reabrirMes(U, U, '2026-12', 'otra vez')).rejects.toMatchObject({ message: expect.stringMatching(/no está cerrado/) });
+    await cambiarCuentas(U, U, [{ tipo: 'precio', cuenta: 'LFE05098109210002', centavos: 20_000, billetera: 'personal' }], new Date('2027-01-02T12:00:00Z'));
+    await cerrarMes(db(), U, U, '2026-12', new Date('2027-01-02T12:00:00Z'));
+    const { rows } = await db().query(`select id, version, reabierto_at is null vigente from cierres where usuario_id = $1 order by version`, [U]);
+    expect(rows.map((r) => [r.version, r.vigente])).toEqual([[1, false], [2, true]]);
+    expect(await informeDelCierre(db(), rows[0].id)).toMatchObject({ trader: 'T', periodo: '2026-12', version: 1, reabierto: { por: 'T', motivo: 'Faltaba un precio' }, detalle: { cuentasCompradas: 2, operaciones: [] } });
+    expect(await informeDelCierre(db(), rows[1].id)).toMatchObject({ version: 2, reabierto: null, resumen: { admins: [] } });
+  });
+
+  it('rehacer el punto de partida: lo pide el trader, lo autoriza NODAL y vuelve a empezar', async () => {
+    const V = '33333333-3333-3333-3333-333333333333';
+    const [PCV, dia] = ['44444444-4444-4444-4444-444444444444', (n: number) => new Date(`2027-01-0${n}T12:00:00Z`)];
+    await db().query(`insert into usuarios (id, email, nombre, rol) values ('${V}', 'v@x', 'V', 'trader')`);
+    await db().query(`insert into conectores (id, usuario_id) values ('${PCV}', '${V}')`);
+    await db().query('insert into ninja_inventarios (conector_id, event_id, observado_at, cuentas) values ($1, $2, $3, $4)', [PCV, 'v1', '2027-01-01T10:00:00Z', JSON.stringify([{ ...lucid('0001'), accountName: '2234999' }])]);
+    const partida = { arrastreCentavos: 5, billeteras: [{ nombre: 'Metamask', saldoCentavos: 100 }] };
+    await hacerPuntoDePartida(V, V, partida, dia(2));
+    await expect(contestarRehacerPartida(V, U, true, dia(3))).rejects.toMatchObject({ message: expect.stringMatching(/ya se contestó/) });
+    await pedirRehacerPartida(V, dia(3));
+    expect(await partidaDelTitular(db(), V, dia(3))).toMatchObject({ sePuedeRehacer: true, pidioRehacer: true });
+    await expect(pedirRehacerPartida(V, dia(3))).rejects.toMatchObject({ message: expect.stringMatching(/Ya lo pediste/) });
+    await contestarRehacerPartida(V, U, true, dia(4));
+    expect((await estadoDelTitular(db(), V, dia(4))).partida).toBeNull();
+    await hacerPuntoDePartida(V, V, partida, dia(5)); // la misma billetera, sin chocar con la anterior
+    const estado = await estadoDelTitular(db(), V, dia(5));
+    expect([estado.partida?.at, estado.billeteras.saldos.map((b) => b.saldoCentavos)]).toEqual(['2027-01-05T12:00:00.000Z', expect.arrayContaining([0, 100])]);
+    // Con algo ya contado no se puede.
+    await expect(pedirRehacerPartida(U, dia(3))).rejects.toMatchObject({ message: expect.stringMatching(/Ya hay movimientos/) });
   });
 });

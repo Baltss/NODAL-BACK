@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { parteDeAdmin, parteDeNodal, sumarMeses, type MesDeTrader } from '../../Domain/Administracion/panel';
 import { adminsDeArriba } from '../../Domain/Administracion/revisar-cambio-de-sala';
 import { conSenal } from '../../Domain/Conectores/estado-de-conectores';
+import { mesPorCerrar } from '../../Domain/Periodos/cierres';
 import { periodoDe } from '../../Domain/Periodos/periodo';
 import { ErrorApp } from '../../Middlewares/errores';
 import { todosLosAcuerdos } from '../../Models/Administracion/MD_TB_Acuerdos';
@@ -13,9 +14,11 @@ import { titularDeHoy } from '../Titular/SV_Titular';
 /** Lo que un panel necesita de un trader: el mismo cálculo que ve él en su aplicación. */
 async function resumirTrader(pool: pg.Pool, usuarioId: string, periodo: string, ahora: Date) {
   const titular = await titularDeHoy(pool, usuarioId, ahora);
-  const { estado } = titular;
+  const { estado, contable } = titular;
+  // Los cerrados en la app anterior también, y el que lleva lo que cambió en los cerrados.
+  const cerrados = contable.cierres.map((c) => c.periodo);
   const vivas = estado.cuentas.filter((c) => c.estado === 'viva');
-  const meses: MesDeTrader[] = [...new Set([periodo, periodoDe(ahora), ...estado.realizado.eventos.map((e) => periodoDe(e.fecha))])].map((p) => {
+  const meses: MesDeTrader[] = [...new Set([periodo, periodoDe(ahora), ...cerrados, ...(estado.partida && cerrados.length ? [mesPorCerrar(estado.partida.at, cerrados)] : []), ...estado.realizado.eventos.map((e) => periodoDe(e.fecha))])].map((p) => {
     const { gananciaRealizadaCentavos, nodalCentavos, adminsCentavos } = estado.resumen(p);
     return { periodo: p, gananciaCentavos: gananciaRealizadaCentavos, nodalCentavos, adminsCentavos };
   });

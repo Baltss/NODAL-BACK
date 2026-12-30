@@ -16,7 +16,7 @@ export async function usuariosDeNodal(pool: pg.Pool, autorId: string, ahora = ne
   const [usuarios, salas, acuerdos] = await Promise.all([todosLosUsuarios(pool), todasLasSalas(pool), todosLosAcuerdos(pool)]);
   return { salas: salas.map((s) => ({ id: s.id, nombre: s.nombre, admin: s.admin_id })), usuarios: usuarios.map((u) => ({
     id: u.id, nombre: u.nombre, email: u.email, rol: u.rol, estado: u.estado, yo: u.id === autorId, sala: u.sala_id, adminsDeArriba: adminsDeArriba(u.id, { usuarios, salas }),
-    acuerdos: acuerdos.filter((a) => a.usuario === u.id).map(({ desde, traderBps, admins }) => ({ desde, traderBps, admins })), ultimoCierre: u.ultimo_cierre, identidades: u.identidades,
+    acuerdos: acuerdos.filter((a) => a.usuario === u.id).map(({ desde, traderBps, admins }) => ({ desde, traderBps, admins })), ultimoCierre: u.ultimo_cierre, pidioRehacerPartidaAt: u.rehacer_partida_at?.toISOString() ?? null, identidades: u.identidades,
     creadoAt: u.creado_at.toISOString(), solicitadoAt: u.solicitado_at.toISOString(),
     conector: u.pcs ? { enLinea: conSenal(u.ultima_senal_at?.toISOString() ?? null, ahora), ultimaSenalAt: u.ultima_senal_at?.toISOString() ?? null } : null,
   })) };

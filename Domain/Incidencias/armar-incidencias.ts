@@ -2,6 +2,7 @@ import type { Cobertura, TradeClasificado } from '../Cobertura/emparejar-broker-
 import type { VidaDeCuenta } from '../Cuentas/armar-cuentas-prop';
 import type { DineroDecidido } from '../Dinero/detectar-movimientos-de-dinero';
 import type { PropuestaDePayout } from '../Payouts/detectar-payouts';
+import { periodoDe } from '../Periodos/periodo';
 import { claves } from './claves';
 
 /** Cada salida lleva a una acción del trader en la app (o se resuelve sola al vencer el plazo). */
@@ -43,6 +44,8 @@ export type DatosDeIncidencias = Readonly<{
   cuentasNumericas: readonly string[];
   /** null: todavía no hizo el punto de partida (la app no contabiliza nada hasta entonces). */
   partidaAt: string | null;
+  /** Lo que mueve plata de esos meses ya no se resuelve: habría que reabrirlos. */
+  periodosCerrados: ReadonlySet<string>;
   /** Cuentas compradas después del punto de partida sin precio cargado. */
   cuentasSinPrecio: readonly Pick<VidaDeCuenta, 'cuenta' | 'primeraVezAt'>[];
   /** Funded que aparecieron después sin que se sepa de qué evaluación vienen. */
@@ -52,6 +55,7 @@ export type DatosDeIncidencias = Readonly<{
 /** Incidencias que nacen de un hecho de Ninja: antes del punto de partida no existen. */
 const DE_UN_HECHO = new Set<Incidencia['codigo']>(['cobertura_ambigua', 'sin_cobertura', 'props_sin_broker', 'deposito', 'retiro',
   'payout', 'trade_abierto', 'pase_sin_funded']);
+const CAMBIA_LA_GANANCIA = new Set<Incidencia['codigo']>(['cobertura_ambigua', 'sin_cobertura', 'props_sin_broker', 'deposito', 'retiro', 'payout', 'trade_abierto', 'precio_pendiente', 'funded_sin_origen']);
 
 /**
  * Todo lo que el sistema no puede decidir solo, cada cosa con al menos una salida.
@@ -61,6 +65,7 @@ const DE_UN_HECHO = new Set<Incidencia['codigo']>(['cobertura_ambigua', 'sin_cob
 export function armarIncidencias(datos: DatosDeIncidencias, ahora = new Date()): Incidencia[] {
   const lista: Omit<Incidencia, 'estado'>[] = [];
   const agregar = (i: Omit<Incidencia, 'estado' | 'venceAt' | 'alVencer'> & Partial<Pick<Incidencia, 'venceAt' | 'alVencer'>>) => {
+    if (CAMBIA_LA_GANANCIA.has(i.codigo) && datos.periodosCerrados.has(periodoDe(i.fecha))) return;
     if (!DE_UN_HECHO.has(i.codigo) || (datos.partidaAt !== null && i.fecha > datos.partidaAt)) lista.push({ venceAt: null, alVencer: null, ...i });
   };
 

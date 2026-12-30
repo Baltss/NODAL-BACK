@@ -5,9 +5,9 @@ type Cliente = pg.Pool | pg.PoolClient;
 
 /** Todos, con la última señal de cualquiera de sus PCs. */
 export async function todosLosUsuarios(cliente: Cliente) {
-  const { rows } = await cliente.query<UsuarioAdministrado & { email: string; creado_at: Date; solicitado_at: Date; sala_id: string | null; ultimo_cierre: string | null; ultima_senal_at: Date | null; pcs: number; identidades: number }>(
-    `select u.id, u.nombre, u.email, u.rol, u.estado, u.sala_id, u.creado_at, u.solicitado_at,
-            (select max(c.periodo) from cierres c where c.usuario_id = u.id) ultimo_cierre,
+  const { rows } = await cliente.query<UsuarioAdministrado & { email: string; creado_at: Date; solicitado_at: Date; sala_id: string | null; rehacer_partida_at: Date | null; ultimo_cierre: string | null; ultima_senal_at: Date | null; pcs: number; identidades: number }>(
+    `select u.id, u.nombre, u.email, u.rol, u.estado, u.sala_id, u.rehacer_partida_at, u.creado_at, u.solicitado_at,
+            (select max(c.periodo) from cierres c where c.usuario_id = u.id and c.reabierto_at is null) ultimo_cierre,
             (select max(c.ultima_senal_at) from conectores c where c.usuario_id = u.id and c.revocado_at is null) ultima_senal_at,
             (select count(*)::int from conectores c where c.usuario_id = u.id and c.revocado_at is null) pcs,
             (select count(*)::int from identidades i where i.usuario_id = u.id and i.baja_at is null) identidades

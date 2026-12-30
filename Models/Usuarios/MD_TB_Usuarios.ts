@@ -49,6 +49,14 @@ export async function borrarSesion(cliente: Cliente, tokenHash: string) {
   await cliente.query('delete from sesiones where token_hash = $1', [tokenHash]);
 }
 
+/** Cuándo pidió rehacer su punto de partida; null si no hay ningún pedido sin contestar. */
+export async function pedidoDePartida(cliente: Cliente, id: string): Promise<Date | null> {
+  return (await cliente.query<{ rehacer_partida_at: Date | null }>('select rehacer_partida_at from usuarios where id = $1', [id])).rows[0].rehacer_partida_at;
+}
+export async function anotarPedidoDePartida(cliente: Cliente, id: string, at: Date | null) {
+  await cliente.query('update usuarios set rehacer_partida_at = $2 where id = $1', [id, at]);
+}
+
 export async function existeUsuario(cliente: Cliente, id: string) {
   return (await cliente.query('select 1 from usuarios where id = $1', [id])).rowCount === 1;
 }
