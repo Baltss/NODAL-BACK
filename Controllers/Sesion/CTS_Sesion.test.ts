@@ -67,14 +67,22 @@ describe.skipIf(!url)('sesión con Google', () => {
     expect(await pedir('POST', '/api/sesion', { body: { credencial: 5 } })).toMatchObject({ status: 422 });
   });
 
-  it('un desconocido o un usuario sin habilitar no entra, y no se le crea cuenta', async () => {
-    expect(await entrar(credencial({ sub: 'g-2', email: 'nadie@x' }))).toMatchObject({ status: 403, code: 'SIN_CUENTA', cookie: null });
-    expect(await entrar(credencial({ sub: 'g-3', email: 'p@x' }))).toMatchObject({ status: 403, code: 'SIN_CUENTA' });
-    expect((await db().query('select count(*)::int n from usuarios')).rows[0].n).toBe(2);
+  it('quien no tiene acceso no entra: queda su pedido, una sola vez; dado de baja, lo pide de nuevo', async () => {
+    const nadie = () => entrar(credencial({ sub: 'g-2', email: 'Nadie@x', name: ' Nadia ' }));
+    for (let i = 0; i < 2; i += 1) expect(await nadie()).toMatchObject({ status: 403, code: 'ACCESO_PENDIENTE', mensaje: 'Nadie@x', cookie: null });
+    expect(await entrar(credencial({ sub: 'g-3', email: 'p@x' }))).toMatchObject({ status: 403, code: 'ACCESO_PENDIENTE' });
+    const ver = async () => (await db().query(`select nombre, rol, estado, google_id from usuarios where lower(email) = 'nadie@x'`)).rows;
+    const pedidos = async () => (await db().query(`select count(*)::int n from auditoria where accion = 'admin:pidio_acceso'`)).rows[0].n;
+    expect(await ver()).toEqual([{ nombre: 'Nadia', rol: 'trader', estado: 'pendiente', google_id: 'g-2' }]);
+    expect(await pedidos()).toBe(1);
+    await db().query(`update usuarios set estado = 'revocado', rol = 'master' where google_id = 'g-2'`);
+    expect(await nadie()).toMatchObject({ code: 'ACCESO_PENDIENTE' });
+    expect(await ver()).toMatchObject([{ rol: 'trader', estado: 'pendiente' }]);
+    expect(await pedidos()).toBe(2);
   });
 
   it('queda atado a su cuenta de Google: otra con el mismo correo no entra, y la suya sí aunque cambie de correo', async () => {
-    expect(await entrar(credencial({ sub: 'g-otra' }))).toMatchObject({ status: 403 });
+    expect(await entrar(credencial({ sub: 'g-otra' }))).toMatchObject({ status: 403, code: 'SIN_CUENTA' });
     expect(await entrar(credencial({ email: 'nuevo@x' }))).toMatchObject({ status: 200, usuario: { email: 't@x' } });
   });
 

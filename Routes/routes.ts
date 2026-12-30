@@ -12,8 +12,9 @@ import { OBR_Inicio_CTS } from '../Controllers/Inicio/CTS_Inicio';
 import { CambiarIdentidades_CTS, CrearInstalador_CTS, DescargarInstalador_CTS, OBR_Identidades_CTS } from '../Controllers/Identidades/CTS_Identidades';
 import { CorregirArrastre_CTS, HacerPuntoDePartida_CTS, OBR_PuntoDePartida_CTS } from '../Controllers/Partida/CTS_PuntoDePartida';
 import { CrearCodigoDeMimical_CTS, DescargarMimical_CTS, OBR_Mimical_CTS, ValidarMimical_CTS, VincularMimical_CTS } from '../Controllers/Mimical/CTS_Mimical';
+import { CambiarUsuario_CTS, OBR_Historial_CTS, OBR_SegundoFactor_CTS, OBR_Usuarios_CTS, VerificarSegundoFactor_CTS } from '../Controllers/Administracion/CTS_Administracion';
 import { exigirConector } from '../Middlewares/conector';
-import { exigirSesion } from '../Middlewares/sesion';
+import { exigirMaster, exigirSegundoFactor, exigirSesion } from '../Middlewares/sesion';
 
 const router = Router();
 
@@ -57,5 +58,13 @@ router.get('/api/instalador/:codigo', DescargarInstalador_CTS);
 router.get('/api/mimical', exigirSesion, OBR_Mimical_CTS);
 router.post('/api/mimical', exigirSesion, CrearCodigoDeMimical_CTS);
 router.get('/api/mimical/:codigo', DescargarMimical_CTS);
+
+// Administración: solo Admin Master, con el código de su celular.
+router.get('/api/admin/segundo-factor', exigirSesion, exigirMaster, OBR_SegundoFactor_CTS);
+router.post('/api/admin/segundo-factor', exigirSesion, exigirMaster, VerificarSegundoFactor_CTS);
+const master = [exigirSesion, exigirMaster, exigirSegundoFactor];
+router.get('/api/admin/usuarios', master, OBR_Usuarios_CTS);
+router.post('/api/admin/usuarios', master, CambiarUsuario_CTS);
+router.get('/api/admin/historial', master, OBR_Historial_CTS);
 
 export default router;

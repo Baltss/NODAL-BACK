@@ -3,6 +3,7 @@ export type Instalacion = Readonly<{ id: string; identidad: Readonly<{ id: strin
 
 /** El conector da señal cada 15 segundos: con dos minutos sin ninguna, NinjaTrader está cerrado o sin internet. */
 const SIN_SENAL_MS = 120_000;
+export const conSenal = (ultimaSenalAt: string | null, ahora: Date) => ultimaSenalAt !== null && ahora.getTime() - Date.parse(ultimaSenalAt) <= SIN_SENAL_MS;
 
 const enPausa = (c: Pick<Instalacion, 'identidad'>) => c.identidad !== null && c.identidad.estado !== 'activa';
 
@@ -14,7 +15,7 @@ export function estadoDeConectores(instalaciones: readonly Instalacion[], versio
   const visto = (i: Instalacion) => i.ultimaSenalAt ?? i.creadoAt;
   const yaEsta = new Set<string>();
   return [...instalaciones].sort((a, b) => visto(b).localeCompare(visto(a))).flatMap((i) => {
-    const enLinea = i.ultimaSenalAt !== null && ahora.getTime() - Date.parse(i.ultimaSenalAt) <= SIN_SENAL_MS;
+    const enLinea = conSenal(i.ultimaSenalAt, ahora);
     const de = i.identidad?.id ?? '';
     if (yaEsta.has(de) && !enLinea) return [];
     yaEsta.add(de);

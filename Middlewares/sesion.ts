@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { db } from '../DataBase/db';
-import { usuarioDeSesion } from '../Models/Usuarios/MD_TB_Usuarios';
+import { segundoFactorVigente } from '../Services/Administracion/SV_SegundoFactor';
+import { usuarioDeSesion, type Sesion } from '../Models/Usuarios/MD_TB_Usuarios';
 import { hashSecreto } from '../Security/secretos';
 import { ErrorApp } from './errores';
 
@@ -17,6 +18,17 @@ export async function usuarioDelPedido(req: Request) {
 export async function exigirSesion(req: Request, res: Response, next: NextFunction) {
   const usuario = await usuarioDelPedido(req);
   if (!usuario) throw new ErrorApp(401, 'SIN_SESION', 'Tu sesión terminó. Entrá de nuevo.');
+  res.locals.sesion = usuario;
   res.locals.usuarioId = usuario.id;
+  next();
+}
+
+/** Después de exigirSesion. */
+export function exigirMaster(_req: Request, res: Response, next: NextFunction) {
+  if ((res.locals.sesion as Sesion).rol !== 'master') throw new ErrorApp(403, 'SIN_PERMISO', 'Esto es solo para Admin Master.');
+  next();
+}
+export function exigirSegundoFactor(_req: Request, res: Response, next: NextFunction) {
+  if (!segundoFactorVigente(res.locals.sesion)) throw new ErrorApp(403, 'FALTA_SEGUNDO_FACTOR', 'Poné el código de tu celular para seguir.');
   next();
 }

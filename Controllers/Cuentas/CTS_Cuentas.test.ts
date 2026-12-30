@@ -1,5 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { diaDe } from '../../Domain/Periodos/periodo';
 import { migrar } from '../../DataBase/migrar';
 import { COOKIE_DE_SESION } from '../../Middlewares/sesion';
 import { insertarEventos } from '../../Models/Ninja/MD_TB_NinjaEventos';
@@ -70,7 +71,7 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
 
   it('registra el payout con lo recibido y se puede deshacer', async () => {
     const { clave } = (await pedir('')).payouts[0];
-    expect(await cambiar({ tipo: 'payout', clave, recibidoCentavos: 178_842, dia: new Date().toISOString().slice(0, 10) })).toMatchObject({ ok: true });
+    expect(await cambiar({ tipo: 'payout', clave, recibidoCentavos: 178_842, dia: diaDe(new Date()) })).toMatchObject({ ok: true });
     expect((await pedir('')).payouts[0]).toMatchObject({ estado: 'registrado', recibidoCentavos: 178_842 });
     expect((await ver(FUNDED)).movimientos[0]).toMatchObject({ tipo: 'payout', resultadoCentavos: -200_000, arrastreCentavos: 178_842 });
     await cambiar({ tipo: 'deshacer', clave });
@@ -88,7 +89,7 @@ describe.skipIf(!url)('Cuentas prop por HTTP', () => {
   });
 
   it('un payout a mano y el pase a Live dan lo mismo en cualquier orden, y se deshacen', async () => {
-    const dia = new Date().toISOString().slice(0, 10);
+    const dia = diaDe(new Date());
     const payout = { tipo: 'payout_manual', cuenta: FUNDED, recibidoCentavos: 450_000, billetera: null, dia };
     const live = { tipo: 'paso_a_live', cuenta: FUNDED };
     const cierres: unknown[] = [];
